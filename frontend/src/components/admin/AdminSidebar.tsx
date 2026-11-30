@@ -2,17 +2,17 @@ import { useEffect } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Home04Icon,
+  DashboardSquare03Icon,
   PackageIcon,
-  ShoppingBag03Icon,
+  ShoppingBasket01Icon,
   UserIcon,
-  Settings01Icon,
+  Setting07Icon,
   Cancel01Icon,
   Store01Icon,
   BoxesIcon,
   CreditCardIcon,
   StarIcon,
-  ChartLineData01Icon,
+  ChartLineData02Icon,
 } from "@hugeicons/core-free-icons";
 
 import LogoutButton from "../auth/LogoutButton";
@@ -26,13 +26,13 @@ const navigation = [
   {
     label: "Dashboard",
     path: "/admin",
-    icon: Home04Icon,
+    icon: DashboardSquare03Icon,
     end: true,
   },
   {
     label: "Products",
     path: "/admin/products",
-    icon: ShoppingBag03Icon,
+    icon: ShoppingBasket01Icon,
   },
   {
     label: "Inventory",
@@ -62,12 +62,12 @@ const navigation = [
   {
     label: "Analytics & Reports",
     path: "/admin/analytics",
-    icon: ChartLineData01Icon,
+    icon: ChartLineData02Icon,
   },
   {
     label: "Settings",
     path: "/admin/settings",
-    icon: Settings01Icon,
+    icon: Setting07Icon,
   },
 ];
 
@@ -165,7 +165,7 @@ export default function AdminSidebar({
               className={({ isActive }) =>
                 `
                   flex items-center gap-3
-                  rounded-(--radius-sm)
+                  rounded-(--radius-md)
                   px-3 py-2.5
                   text-sm font-medium
                   transition-all duration-200
@@ -197,7 +197,7 @@ export default function AdminSidebar({
             to="/"
             className="
               flex items-center gap-3
-              rounded-(--radius-sm)
+              rounded-(--radius-md)
               border border-(--color-border)
               bg-(--color-surface)/70
               px-3 py-2.5

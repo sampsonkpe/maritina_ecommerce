@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import {
   Link,
@@ -8,7 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Home04Icon,
-  ShoppingBag03Icon,
+  ShoppingBasket01Icon,
   ShoppingCart02Icon,
   PackageIcon,
   UserIcon,
@@ -16,6 +15,7 @@ import {
   UserAdd01Icon,
   MenuTwoLineIcon,
   Cancel01Icon,
+  DashboardSquare03Icon
 } from "@hugeicons/core-free-icons";
 
 import LogoutButton from "./auth/LogoutButton";
@@ -35,7 +35,6 @@ export default function NavBar() {
   const mobileMenuOpen =
     mobileMenuPath === location.pathname;
 
-  // Determine pages where the header must always remain visible.
   const alwaysVisible =
     location.pathname === "/" ||
     location.pathname.startsWith("/checkout") ||
@@ -58,11 +57,9 @@ export default function NavBar() {
     setHiddenHeaderPath(null);
   };
 
-  // Header scroll behaviour.
   useEffect(() => {
     lastScrollY.current = window.scrollY;
 
-    // Keep the header visible on selected pages.
     if (alwaysVisible || mobileMenuOpen) {
       return;
     }
@@ -79,7 +76,6 @@ export default function NavBar() {
       const scrollDifference =
         currentScrollY - lastScrollY.current;
 
-      // Ignore small movements to prevent flickering.
       if (Math.abs(scrollDifference) < 5) {
         return;
       }
@@ -111,7 +107,6 @@ export default function NavBar() {
     mobileMenuOpen,
   ]);
 
-  // Close the mobile menu using Escape.
   useEffect(() => {
     if (!mobileMenuOpen) {
       return;
@@ -326,7 +321,7 @@ export default function NavBar() {
                 className={navLinkClasses}
               >
                 <HugeiconsIcon
-                  icon={ShoppingBag03Icon}
+                  icon={ShoppingBasket01Icon}
                   size={20}
                   strokeWidth={1.8}
                   aria-hidden="true"
@@ -382,12 +377,12 @@ export default function NavBar() {
                   className={navLinkClasses}
                 >
                   <HugeiconsIcon
-                    icon={PackageIcon}
+                    icon={DashboardSquare03Icon}
                     size={20}
                     strokeWidth={1.8}
                     aria-hidden="true"
                   />
-                  <span>All Orders</span>
+                  <span>Admin Dashboard</span>
                 </NavLink>
               ) : (
                 <>
@@ -501,22 +496,16 @@ export default function NavBar() {
           z-[60]
           max-h-[calc(100dvh-4.5rem)]
           overflow-y-auto
-
           border-t
           border-(--color-border)
-
           bg-(--color-background)/45
           backdrop-blur
-
           px-4
           py-4
-
           transition-[opacity,transform,visibility]
           duration-200
           ease-out
-
           md:hidden
-
           ${
             mobileMenuOpen
               ? "visible translate-y-0 opacity-100 pointer-events-auto"
@@ -546,7 +535,7 @@ export default function NavBar() {
             className={mobileLinkClasses}
           >
             <HugeiconsIcon
-              icon={ShoppingBag03Icon}
+              icon={ShoppingBasket01Icon}
               size={18}
               strokeWidth={1.8}
               aria-hidden="true"
@@ -607,12 +596,12 @@ export default function NavBar() {
                 className={mobileLinkClasses}
               >
                 <HugeiconsIcon
-                  icon={PackageIcon}
+                  icon={DashboardSquare03Icon}
                   size={18}
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                <span>All Orders</span>
+                <span>Admin Dashboard</span>
               </NavLink>
 
               <div className="pt-3">
