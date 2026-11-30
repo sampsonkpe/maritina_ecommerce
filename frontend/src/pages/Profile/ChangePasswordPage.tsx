@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import type { ChangeEvent, ComponentProps } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Eye,
@@ -17,14 +17,89 @@ interface FormData {
   confirm_password: string;
 }
 
+type PasswordFieldName = keyof FormData;
+
+type FieldErrors = Partial<Record<PasswordFieldName, string>>;
+
 type PasswordFieldProps = {
   label: string;
-  name: keyof FormData;
+  name: PasswordFieldName;
   value: string;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   show: boolean;
   onToggle: () => void;
+  error?: string;
 };
+
+function getErrorMessages(value: unknown): string[] {
+  if (typeof value === "string") {
+    return [value];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap(getErrorMessages);
+  }
+
+  return [];
+}
+
+function parseApiErrors(error: unknown): {
+  fieldErrors: FieldErrors;
+  message: string | null;
+} {
+  const responseData =
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error &&
+    typeof error.response === "object" &&
+    error.response !== null &&
+    "data" in error.response
+      ? error.response.data
+      : undefined;
+
+  if (
+    !responseData ||
+    typeof responseData !== "object" ||
+    Array.isArray(responseData)
+  ) {
+    return {
+      fieldErrors: {},
+      message: "Unable to change your password. Please try again.",
+    };
+  }
+
+  const fieldErrors: FieldErrors = {};
+  const generalMessages: string[] = [];
+
+  const data = responseData as Record<string, unknown>;
+
+  for (const [key, value] of Object.entries(data)) {
+    const messages = getErrorMessages(value);
+
+    if (messages.length === 0) {
+      continue;
+    }
+
+    if (
+      key === "current_password" ||
+      key === "new_password"
+    ) {
+      fieldErrors[key] = messages.join(" ");
+    } else {
+      generalMessages.push(...messages);
+    }
+  }
+
+  return {
+    fieldErrors,
+    message:
+      generalMessages.length > 0
+        ? generalMessages.join(" ")
+        : Object.keys(fieldErrors).length === 0
+          ? "Unable to change your password. Please try again."
+          : null,
+  };
+}
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate();
@@ -43,14 +118,24 @@ export default function ChangePasswordPage() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const { name, value } = event.target;
+    const field = name as PasswordFieldName;
 
     setFormData((current) => ({
       ...current,
-      [name]: value,
+      [field]: value,
     }));
+
+    setFieldErrors((current) => {
+      const updated = { ...current };
+      delete updated[field];
+      return updated;
+    });
+
+    setError(null);
   }
 
   function togglePassword(
@@ -63,16 +148,19 @@ export default function ChangePasswordPage() {
   }
 
   async function handleSubmit(
-    event: FormEvent<HTMLFormElement>
+    event: Parameters<
+      NonNullable<ComponentProps<"form">["onSubmit"]>
+    >[0]
   ) {
     event.preventDefault();
 
     setError(null);
+    setFieldErrors({});
 
     if (formData.new_password.length < 6) {
-      setError(
-        "Your new password must be at least 6 characters long."
-      );
+      setFieldErrors({
+        new_password: "Your new password must be at least 6 characters long.",
+      });
       return;
     }
 
@@ -80,7 +168,9 @@ export default function ChangePasswordPage() {
       formData.new_password !==
       formData.confirm_password
     ) {
-      setError("New passwords do not match.");
+      setFieldErrors({
+        confirm_password: "New passwords do not match.",
+      });
       return;
     }
 
@@ -88,16 +178,20 @@ export default function ChangePasswordPage() {
       formData.current_password ===
       formData.new_password
     ) {
-      setError(
-        "Your new password must be different from your current password."
-      );
+      setFieldErrors({
+        new_password: "Your new password must be different from your current password.",
+      });
       return;
     }
 
     setSaving(true);
 
     try {
-      await authService.changePassword(formData);
+      await authService.changePassword({
+        current_password: formData.current_password,
+        new_password: formData.new_password,
+        confirm_password: formData.confirm_password,
+      });
 
       navigate("/profile", {
         replace: true,
@@ -106,40 +200,12 @@ export default function ChangePasswordPage() {
         },
       });
     } catch (error: unknown) {
-      console.error(
-        "Failed to change password:",
-        error
-      );
+      console.error("Failed to change password:", error);
 
-      const responseData = (
-        error as {
-          response?: {
-            data?: unknown;
-          };
-        }
-      ).response?.data;
+      const parsedErrors = parseApiErrors(error);
 
-      if (
-        responseData &&
-        typeof responseData === "object"
-      ) {
-        const messages = Object.values(responseData)
-          .flat()
-          .filter(
-            (value): value is string =>
-              typeof value === "string"
-          );
-
-        setError(
-          messages.length > 0
-            ? messages.join(" ")
-            : "Unable to change your password."
-        );
-      } else {
-        setError(
-          "Unable to change your password."
-        );
-      }
+      setFieldErrors(parsedErrors.fieldErrors);
+      setError(parsedErrors.message);
     } finally {
       setSaving(false);
     }
@@ -169,8 +235,7 @@ export default function ChangePasswordPage() {
         </h1>
 
         <p className="mt-1 text-sm text-(--color-text-muted)">
-          Update your password to keep your account
-          secure.
+          Update your password to keep your account secure.
         </p>
       </div>
 
@@ -193,9 +258,8 @@ export default function ChangePasswordPage() {
               value={formData.current_password}
               onChange={handleChange}
               show={showPasswords.current}
-              onToggle={() =>
-                togglePassword("current")
-              }
+              onToggle={() => togglePassword("current")}
+              error={fieldErrors.current_password}
             />
 
             <PasswordField
@@ -204,9 +268,8 @@ export default function ChangePasswordPage() {
               value={formData.new_password}
               onChange={handleChange}
               show={showPasswords.new}
-              onToggle={() =>
-                togglePassword("new")
-              }
+              onToggle={() => togglePassword("new")}
+              error={fieldErrors.new_password}
             />
 
             <PasswordField
@@ -215,9 +278,8 @@ export default function ChangePasswordPage() {
               value={formData.confirm_password}
               onChange={handleChange}
               show={showPasswords.confirm}
-              onToggle={() =>
-                togglePassword("confirm")
-              }
+              onToggle={() => togglePassword("confirm")}
+              error={fieldErrors.confirm_password}
             />
 
             <div className="flex items-start gap-2 pt-1">
@@ -233,12 +295,11 @@ export default function ChangePasswordPage() {
               />
 
               <p className="text-xs leading-5 text-(--color-text-muted)">
-                Your password must be at least 6
-                characters long.
+                Your password must be at least 6 characters long.
               </p>
             </div>
 
-            {/* Error */}
+            {/* General Error */}
             {error && (
               <div
                 role="alert"
@@ -269,59 +330,21 @@ export default function ChangePasswordPage() {
               sm:justify-center
             "
           >
-            <Link
+            <Button
               to="/profile"
-              className="
-                inline-flex
-                min-h-11
-                items-center
-                justify-center
-                rounded-(--radius-md)
-                border
-                border-(--color-border)
-                px-5
-                text-sm
-                font-medium
-                text-(--color-text)
-                transition-colors
-                duration-200
-                hover:bg-(--color-surface-muted)
-              "
+              variant="secondary"
+              className="w-full sm:w-auto"
             >
               Cancel
-            </Link>
+            </Button>
 
-            <button
+            <Button
               type="submit"
               disabled={saving}
-              className="
-                inline-flex
-                min-h-11
-                items-center
-                justify-center
-                gap-2
-                rounded-(--radius-md)
-                bg-(--color-accent)
-                px-5
-                text-sm
-                font-semibold
-                text-(--color-accent-foreground)
-                transition-colors
-                duration-200
-                hover:bg-(--color-accent-hover)
-                disabled:cursor-not-allowed
-                disabled:opacity-50
-                focus-visible:outline-none
-                focus-visible:ring-2
-                focus-visible:ring-(--color-accent)
-                focus-visible:ring-offset-2
-                focus-visible:ring-offset-(--color-background)
-              "
+              className="w-full sm:w-auto"
             >
-              {saving
-                ? "Updating..."
-                : "Update Password"}
-            </button>
+              {saving ? "Updating..." : "Update Password"}
+            </Button>
           </div>
         </div>
       </form>
@@ -336,6 +359,7 @@ function PasswordField({
   onChange,
   show,
   onToggle,
+  error,
 }: PasswordFieldProps) {
   return (
     <div className="relative">
@@ -346,6 +370,7 @@ function PasswordField({
         type={show ? "text" : "password"}
         value={value}
         onChange={onChange}
+        error={error}
         required
         autoComplete={
           name === "current_password"
@@ -358,11 +383,8 @@ function PasswordField({
       <button
         type="button"
         onClick={onToggle}
-        aria-label={
-          show
-            ? `Hide ${label}`
-            : `Show ${label}`
-        }
+        aria-label={show ? `Hide ${label}` : `Show ${label}`}
+        aria-pressed={show}
         className="
           absolute
           right-3
@@ -380,15 +402,9 @@ function PasswordField({
         "
       >
         {show ? (
-          <EyeOff
-            size={18}
-            aria-hidden="true"
-          />
+          <EyeOff size={18} aria-hidden="true" />
         ) : (
-          <Eye
-            size={18}
-            aria-hidden="true"
-          />
+          <Eye size={18} aria-hidden="true" />
         )}
       </button>
     </div>

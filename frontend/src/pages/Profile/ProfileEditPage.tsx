@@ -14,6 +14,86 @@ interface FormData {
   phone: string;
 }
 
+type FieldErrors = Partial<Record<keyof FormData, string>>;
+
+interface ApiErrorResponse {
+  response?: {
+    data?: unknown;
+  };
+}
+
+const FORM_FIELDS: (keyof FormData)[] = [
+  "full_name",
+  "username",
+  "phone",
+];
+
+function getErrorResponse(error: unknown): unknown {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error
+  ) {
+    return (error as ApiErrorResponse).response?.data;
+  }
+
+  return undefined;
+}
+
+function getErrorMessages(value: unknown): string[] {
+  if (typeof value === "string") {
+    return [value];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap(getErrorMessages);
+  }
+
+  return [];
+}
+
+function parseApiErrors(error: unknown): {
+  fieldErrors: FieldErrors;
+  message: string | null;
+} {
+  const data = getErrorResponse(error);
+  const fieldErrors: FieldErrors = {};
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return {
+      fieldErrors: {},
+      message: "Unable to update your profile. Please try again.",
+    };
+  }
+
+  const responseData = data as Record<string, unknown>;
+  const generalMessages: string[] = [];
+
+  for (const [key, value] of Object.entries(responseData)) {
+    const messages = getErrorMessages(value);
+
+    if (messages.length === 0) {
+      continue;
+    }
+
+    if (FORM_FIELDS.includes(key as keyof FormData)) {
+      fieldErrors[key as keyof FormData] = messages.join(" ");
+    } else {
+      generalMessages.push(...messages);
+    }
+  }
+
+  return {
+    fieldErrors,
+    message:
+      generalMessages.length > 0
+        ? generalMessages.join(" ")
+        : Object.keys(fieldErrors).length === 0
+          ? "Unable to update your profile. Please try again."
+          : null,
+  };
+}
+
 export default function ProfileEditPage() {
   const navigate = useNavigate();
 
@@ -27,6 +107,7 @@ export default function ProfileEditPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
     async function loadProfile() {
@@ -52,20 +133,32 @@ export default function ProfileEditPage() {
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const { name, value } = event.target;
+    const field = name as keyof FormData;
 
     setFormData((current) => ({
       ...current,
-      [name]: value,
+      [field]: value,
     }));
+
+    setFieldErrors((current) => {
+      const updated = { ...current };
+      delete updated[field];
+      return updated;
+    });
+
+    setError(null);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setError(null);
+    setFieldErrors({});
 
     if (!formData.full_name.trim()) {
-      setError("Full name is required.");
+      setFieldErrors({
+        full_name: "Full name is required.",
+      });
       return;
     }
 
@@ -87,32 +180,10 @@ export default function ProfileEditPage() {
     } catch (error: unknown) {
       console.error("Failed to update profile:", error);
 
-      const responseData =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof error.response === "object" &&
-        error.response !== null &&
-        "data" in error.response
-          ? error.response.data
-          : undefined;
+      const parsedErrors = parseApiErrors(error);
 
-      if (responseData && typeof responseData === "object") {
-        const messages = Object.values(responseData)
-          .flat()
-          .filter(
-            (value): value is string =>
-              typeof value === "string"
-          );
-
-        setError(
-          messages.length > 0
-            ? messages.join(" ")
-            : "Unable to update your profile."
-        );
-      } else {
-        setError("Unable to update your profile.");
-      }
+      setFieldErrors(parsedErrors.fieldErrors);
+      setError(parsedErrors.message);
     } finally {
       setSaving(false);
     }
@@ -150,10 +221,7 @@ export default function ProfileEditPage() {
               hover:opacity-70
             "
           >
-            <ArrowLeft
-              size={16}
-              aria-hidden="true"
-            />
+            <ArrowLeft size={16} aria-hidden="true" />
             Back to Profile
           </Link>
         </div>
@@ -208,6 +276,7 @@ export default function ProfileEditPage() {
               type="text"
               value={formData.full_name}
               onChange={handleChange}
+              error={fieldErrors.full_name}
               required
             />
 
@@ -217,6 +286,7 @@ export default function ProfileEditPage() {
               type="text"
               value={formData.username}
               onChange={handleChange}
+              error={fieldErrors.username}
             />
 
             <Input
@@ -225,6 +295,7 @@ export default function ProfileEditPage() {
               type="tel"
               value={formData.phone}
               onChange={handleChange}
+              error={fieldErrors.phone}
             />
 
             <div>
@@ -242,7 +313,7 @@ export default function ProfileEditPage() {
               </p>
             </div>
 
-            {/* Error */}
+            {/* General Error */}
             {error && (
               <div
                 role="alert"
@@ -273,57 +344,21 @@ export default function ProfileEditPage() {
               sm:justify-center
             "
           >
-            <Link
+            <Button
               to="/profile"
-              className="
-                inline-flex
-                min-h-11
-                items-center
-                justify-center
-                rounded-(--radius-md)
-                border
-                border-(--color-border)
-                px-5
-                text-sm
-                font-medium
-                text-(--color-text)
-                transition-colors
-                duration-200
-                hover:bg-(--color-surface-muted)
-              "
+              variant="secondary"
+              className="w-full sm:w-auto"
             >
               Cancel
-            </Link>
+            </Button>
 
-            <button
+            <Button
               type="submit"
               disabled={saving}
-              className="
-                inline-flex
-                min-h-11
-                items-center
-                justify-center
-                gap-2
-                rounded-(--radius-md)
-                bg-(--color-accent)
-                px-5
-                text-sm
-                font-semibold
-                text-(--color-accent-foreground)
-                transition-colors
-                duration-200
-                hover:bg-(--color-accent-hover)
-                disabled:cursor-not-allowed
-                disabled:opacity-50
-                focus-visible:outline-none
-                focus-visible:ring-2
-                focus-visible:ring-(--color-accent)
-                focus-visible:ring-offset-2
-                focus-visible:ring-offset-(--color-background)
-              "
+              className="w-full sm:w-auto"
             >
               {saving ? "Saving..." : "Save Changes"}
-            </button>
+            </Button>
           </div>
         </div>
       </form>

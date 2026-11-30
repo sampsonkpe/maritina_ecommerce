@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   ChevronRight,
   Heart,
@@ -11,24 +11,55 @@ import {
 
 import { authService } from "../../services/authService";
 import type { Profile } from "../../services/authService";
+import Button from "../../components/common/Button";
+
+interface ProfileLocationState {
+  profileUpdated?: boolean;
+  passwordChanged?: boolean;
+}
 
 export default function ProfilePage() {
+  const location = useLocation();
+  const navigationState = location.state as ProfileLocationState | null;
+
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+
+    try {
+      const data = await authService.getProfile();
+      setProfile(data);
+    } catch (error) {
+      console.error("Failed to load profile:", error);
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function loadProfile() {
-      try {
-        const data = await authService.getProfile();
-        setProfile(data);
-      } catch (error) {
-        console.error("Failed to load profile:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
+    let active = true;
 
-    loadProfile();
+    authService
+      .getProfile()
+      .then((data) => {
+        if (active) setProfile(data);
+      })
+      .catch((error) => {
+        console.error("Failed to load profile:", error);
+        if (active) setError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {
@@ -41,12 +72,20 @@ export default function ProfilePage() {
     );
   }
 
-  if (!profile) {
+  if (error || !profile) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-        <p className="text-sm text-red-600">
-          Unable to load your profile.
+        <p className="text-sm text-(--color-error)">
+          Unable to load your profile. Please try again.
         </p>
+
+        <Button
+          variant="secondary"
+          className="mt-4"
+          onClick={loadProfile}
+        >
+          Try Again
+        </Button>
       </div>
     );
   }
@@ -69,6 +108,45 @@ export default function ProfilePage() {
           .
         </p>
       </header>
+
+      {/* Success Feedback */}
+      {navigationState?.profileUpdated && (
+        <div
+          role="status"
+          className="
+            mb-6
+            rounded-xl
+            border
+            border-(--color-border)
+            bg-(--color-surface-muted)
+            px-4
+            py-3
+            text-sm
+            text-(--color-text)
+          "
+        >
+          Your profile has been updated successfully.
+        </div>
+      )}
+
+      {navigationState?.passwordChanged && (
+        <div
+          role="status"
+          className="
+            mb-6
+            rounded-xl
+            border
+            border-(--color-border)
+            bg-(--color-surface-muted)
+            px-4
+            py-3
+            text-sm
+            text-(--color-text)
+          "
+        >
+          Your password has been changed successfully.
+        </div>
+      )}
 
       {/* Personal Information */}
       <section className="mb-8">
