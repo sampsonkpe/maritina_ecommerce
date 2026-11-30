@@ -38,7 +38,10 @@ export default function FavouritesPage() {
   };
 
   if (loading) {
-    return <LoadingState message="Loading favourites..." />;
+    return <LoadingState
+      message="Loading favourites..."
+      fullPage
+    />;
   }
 
   return (

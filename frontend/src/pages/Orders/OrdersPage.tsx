@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 
@@ -24,11 +24,8 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [expandedOrders, setExpandedOrders] =
-    useState<number[]>([]);
-
-  const [collapsedSections, setCollapsedSections] =
-    useState<string[]>([]);
+  const [expandedOrders, setExpandedOrders] = useState<number[]>([]);
+  const [collapsedSections, setCollapsedSections] = useState<string[]>([]);
 
   const toggleOrder = (orderId: number) => {
     setExpandedOrders((prev) =>
@@ -53,8 +50,7 @@ export default function OrdersPage() {
   ];
 
   const activeOrders = orders.filter(
-    (order) =>
-      !activeExcludedStatuses.includes(order.status)
+    (order) => !activeExcludedStatuses.includes(order.status)
   );
 
   const fulfilledOrders = orders.filter(
@@ -64,13 +60,10 @@ export default function OrdersPage() {
   );
 
   const cancelledOrders = orders.filter(
-    (order) =>
-      order.status === ORDER_STATUS.CANCELLED
+    (order) => order.status === ORDER_STATUS.CANCELLED
   );
 
-  const renderOrders = (
-    ordersToRender: Order[]
-  ) => (
+  const renderOrders = (ordersToRender: Order[]) => (
     <div className="space-y-5">
       {ordersToRender.map((order) => {
         const expanded = expandedOrders.includes(order.id);
@@ -95,9 +88,7 @@ export default function OrdersPage() {
 
             {expanded && (
               <>
-                <OrderItemsList
-                  items={order.items}
-                />
+                <OrderItemsList items={order.items} />
 
                 <OrderSummary
                   subtotal={order.subtotal}
@@ -130,8 +121,7 @@ export default function OrdersPage() {
       return null;
     }
 
-    const collapsed =
-      collapsedSections.includes(key);
+    const collapsed = collapsedSections.includes(key);
 
     return (
       <section>
@@ -198,24 +188,48 @@ export default function OrdersPage() {
     );
   };
 
-  useEffect(() => {
-    const loadOrders = async () => {
-      setError("");
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
+    try {
+      const data = await orderService.getOrders();
+      setOrders(data);
+    } catch (error) {
+      console.error(error);
+      setError("Failed to load orders.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchOrders = async () => {
       try {
         const data = await orderService.getOrders();
 
-        setOrders(data);
+        if (!cancelled) {
+          setOrders(data);
+        }
       } catch (error) {
-        console.error(error);
-
-        setError("Failed to load orders.");
+        if (!cancelled) {
+          console.error(error);
+          setError("Failed to load orders.");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    loadOrders();
+    void fetchOrders();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading) {
@@ -251,13 +265,34 @@ export default function OrdersPage() {
       {/* Orders */}
       <section>
         <div className="mx-auto max-w-7xl px-6 py-16 sm:px-8 lg:px-8 lg:py-20">
-          {error && (
-            <div className="mb-8">
+          {error ? (
+            <div className="mx-auto max-w-5xl space-y-4">
               <Alert message={error} />
-            </div>
-          )}
 
-          {orders.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => void loadOrders()}
+                className="
+                  rounded-(--radius-full)
+                  border
+                  border-(--color-border)
+                  px-5
+                  py-2.5
+                  text-sm
+                  font-medium
+                  transition-colors
+                  hover:bg-(--color-surface-muted)
+                  focus-visible:outline-none
+                  focus-visible:ring-2
+                  focus-visible:ring-(--color-accent)
+                  focus-visible:ring-offset-2
+                  focus-visible:ring-offset-(--color-background)
+                "
+              >
+                Try Again
+              </button>
+            </div>
+          ) : orders.length === 0 ? (
             <div
               className="
                 rounded-4xl

@@ -359,6 +359,7 @@ export default function CheckoutPage() {
     return (
       <LoadingState
         message="Loading checkout..."
+        fullPage
       />
     );
   }

@@ -551,7 +551,10 @@ export default function AdminOrdersPage() {
 
   if (loading) {
     return (
-      <LoadingState message="Loading orders..." />
+      <LoadingState
+        message="Loading orders..."
+        fullPage
+      />
     );
   }
 

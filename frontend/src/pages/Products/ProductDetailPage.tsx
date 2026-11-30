@@ -202,7 +202,7 @@ export default function ProductDetailPage() {
 
   if (loading) {
     return (
-      <LoadingState message="Loading product..." />
+      <LoadingState message="Loading product..." fullPage />
     );
   }
 

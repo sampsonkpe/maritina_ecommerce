@@ -75,6 +75,7 @@ export default function OrderSuccessPage() {
     return (
       <LoadingState
         message="Loading your order..."
+        fullPage
       />
     );
   }

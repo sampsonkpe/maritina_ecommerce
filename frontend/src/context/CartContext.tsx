@@ -18,6 +18,7 @@ import { useAuth } from "./AuthContext";
 interface CartContextType {
   cart: Cart | null;
   loading: boolean;
+  error: string;
   itemCount: number;
 
   refreshCart: () => Promise<void>;
@@ -55,22 +56,37 @@ export function CartProvider({
   const [loading, setLoading] =
     useState(true);
 
+  const [error, setError] =
+    useState("");
+
   const { authenticated } = useAuth();
 
   /*
-   * Used when cart actions are performed
-   * after the cart has already loaded.
+   * Refreshes the cart after cart actions
+   * or when retrying a failed initial load.
    */
   const refreshCart = useCallback(async () => {
+    const shouldShowLoading = cart === null;
+
+    if (shouldShowLoading) {
+      setLoading(true);
+    }
+
+    setError("");
+
     try {
       const data =
         await cartService.getCart();
 
       setCart(data);
     } catch {
-      setCart(null);
+      setError("Failed to load cart.");
+    } finally {
+      if (shouldShowLoading) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [cart]);
 
   const addToCart = async (
     variantId: number,
@@ -114,10 +130,6 @@ export function CartProvider({
 
   /*
    * Initial/authentication-triggered cart load.
-   *
-   * This is kept separate from refreshCart()
-   * so the effect does not synchronously trigger
-   * setState through another function.
    */
   useEffect(() => {
     let cancelled = false;
@@ -129,10 +141,11 @@ export function CartProvider({
 
         if (!cancelled) {
           setCart(data);
+          setError("");
         }
       } catch {
         if (!cancelled) {
-          setCart(null);
+          setError("Failed to load cart.");
         }
       } finally {
         if (!cancelled) {
@@ -153,6 +166,7 @@ export function CartProvider({
       value={{
         cart,
         loading,
+        error,
         itemCount:
           cart?.item_count ?? 0,
 

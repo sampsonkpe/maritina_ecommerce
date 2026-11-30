@@ -97,6 +97,7 @@ export default function VerifyEmailPage() {
     return (
       <LoadingState
         message="Verifying your email..."
+        fullPage
       />
     );
   }

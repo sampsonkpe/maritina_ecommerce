@@ -207,6 +207,7 @@ export default function AddressesPage() {
     return (
       <LoadingState
         message="Loading addresses..."
+        fullPage
       />
     );
   }

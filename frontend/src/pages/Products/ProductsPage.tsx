@@ -77,7 +77,10 @@ export default function ProductsPage() {
 
   if (loading) {
     return (
-      <LoadingState message="Loading products..." />
+      <LoadingState
+        message="Loading products..."
+        fullPage
+      />
     );
   }
 

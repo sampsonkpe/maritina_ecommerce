@@ -141,6 +141,7 @@ export default function PaymentReturnPage() {
   return (
     <LoadingState
       message="Confirming your payment..."
+      fullPage
     />
   );
 }

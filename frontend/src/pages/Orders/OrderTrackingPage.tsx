@@ -167,6 +167,7 @@ export default function OrderTrackingPage() {
     return (
       <LoadingState
         message="Loading order..."
+        fullPage
       />
     );
   }
