@@ -1,31 +1,40 @@
-import { LoaderCircle } from "lucide-react";
-
 interface LoadingStateProps {
   message?: string;
+  fullPage?: boolean;
 }
 
 export default function LoadingState({
   message = "Loading...",
+  fullPage = false,
 }: LoadingStateProps) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className="
+      className={`
         flex
-        min-h-32
         items-center
         justify-center
         gap-3
-        py-16
         text-sm
         text-(--color-text-muted)
-      "
+        ${
+          fullPage
+            ? "flex-1 min-h-0"
+            : "min-h-32 py-16"
+        }
+      `}
     >
-      <LoaderCircle
-        size={18}
-        strokeWidth={1.8}
-        className="animate-spin"
+      <span
+        className="
+          h-[18px]
+          w-[18px]
+          animate-spin
+          rounded-full
+          border-2
+          border-current
+          border-r-transparent
+        "
         aria-hidden="true"
       />
 

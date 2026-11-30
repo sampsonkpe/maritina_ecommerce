@@ -133,7 +133,10 @@ export default function CartPage() {
 
   if (loading) {
     return (
-      <LoadingState message="Loading cart..." />
+      <LoadingState
+        message="Loading cart..."
+        fullPage
+      />
     );
   }
 

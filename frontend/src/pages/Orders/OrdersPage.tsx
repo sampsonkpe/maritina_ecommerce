@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
-
-import {
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 
 import { orderService } from "../../services/orderService";
 
@@ -15,7 +12,6 @@ import {
 } from "../../constants/order";
 
 import LoadingState from "../../components/common/LoadingState";
-import EmptyState from "../../components/common/EmptyState";
 import Alert from "../../components/common/Alert";
 
 import OrderItemsList from "../../components/orders/OrderItemsList";
@@ -154,7 +150,6 @@ export default function OrdersPage() {
           <span className="flex items-center gap-3 text-sm font-semibold uppercase tracking-[0.2em]">
             {title}
 
-            {/* Order Count */}
             <span
               className="
                 inline-flex
@@ -225,7 +220,10 @@ export default function OrdersPage() {
 
   if (loading) {
     return (
-      <LoadingState message="Loading orders..." />
+      <LoadingState
+        message="Loading orders..."
+        fullPage
+      />
     );
   }
 
@@ -252,7 +250,7 @@ export default function OrdersPage() {
 
       {/* Orders */}
       <section>
-        <div className="mx-auto max-w-7xl px-6 py-20 sm:px-8 lg:px-8 lg:py-24">
+        <div className="mx-auto max-w-7xl px-6 py-16 sm:px-8 lg:px-8 lg:py-20">
           {error && (
             <div className="mb-8">
               <Alert message={error} />
@@ -260,9 +258,77 @@ export default function OrdersPage() {
           )}
 
           {orders.length === 0 ? (
-            <EmptyState
-              title="No orders found. Please place an order to get started."
-            />
+            <div
+              className="
+                rounded-4xl
+                border
+                border-(--color-border)
+                px-6
+                py-24
+                text-center
+              "
+            >
+              <h2
+                className="
+                  text-3xl
+                  font-semibold
+                  tracking-tight
+                  sm:text-4xl
+                "
+              >
+                Nothing here yet.
+              </h2>
+
+              <p
+                className="
+                  mx-auto
+                  mt-4
+                  max-w-md
+                  text-(--color-text-muted)
+                "
+              >
+                Explore the menu and add
+                something you fancy.
+              </p>
+
+              <div className="mt-10">
+                <Link
+                  to="/products"
+                  className="
+                    group
+                    inline-flex
+                    items-center
+                    gap-2
+                    rounded-(--radius-full)
+                    border
+                    border-(--color-border)
+                    px-6
+                    py-3
+                    text-sm
+                    font-medium
+                    transition-colors
+                    hover:bg-(--color-surface-muted)
+                    focus-visible:outline-none
+                    focus-visible:ring-2
+                    focus-visible:ring-(--color-accent)
+                    focus-visible:ring-offset-2
+                    focus-visible:ring-offset-(--color-background)
+                  "
+                >
+                  Explore the Menu
+
+                  <ArrowRight
+                    size={18}
+                    aria-hidden="true"
+                    className="
+                      transition-transform
+                      duration-300
+                      group-hover:translate-x-1
+                    "
+                  />
+                </Link>
+              </div>
+            </div>
           ) : (
             <div className="mx-auto max-w-5xl space-y-12">
               {renderSection(
