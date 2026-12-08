@@ -75,3 +75,7 @@ class ReviewCreateSerializer(
             )
 
         return value
+
+class AdminReviewSerializer(ReviewSerializer):
+    class Meta(ReviewSerializer.Meta):
+        fields = ReviewSerializer.Meta.fields + ["is_visible"]

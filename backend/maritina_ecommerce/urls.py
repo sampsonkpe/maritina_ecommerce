@@ -2,17 +2,19 @@ from django.contrib import admin
 from django.urls import include, path
 from django.http import JsonResponse
 from rest_framework_simplejwt.views import (
-     TokenRefreshView,
+    TokenRefreshView,
 )
 
 from django.conf import settings
 from django.conf.urls.static import static
 
+
 def home(request):
     return JsonResponse({
         "message": "Welcome to the Maritina E-commerce API!",
         "status": "running"
-        })
+    })
+
 
 urlpatterns = [
     path('', home),
@@ -30,9 +32,14 @@ urlpatterns = [
     path("api/favourites/", include("apps.favourites.urls")),
     path("api/reviews/", include("apps.reviews.urls")),
     path("api/site-content/", include("apps.site_content.urls")),
-    
-    path("api/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+
+    path(
+        "api/token/refresh/",
+        TokenRefreshView.as_view(),
+        name="token_refresh"
+    ),
 ]
+
 
 if settings.DEBUG:
     urlpatterns += static(

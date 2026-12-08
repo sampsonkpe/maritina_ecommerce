@@ -31,6 +31,8 @@ class Review(models.Model):
 
     comment = models.TextField()
 
+    is_visible = models.BooleanField(default=True)
+
     created_at = models.DateTimeField(
         auto_now_add=True,
     )

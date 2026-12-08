@@ -11,7 +11,10 @@ class ReviewService:
 
         return (
             Review.objects
-            .filter(product_id=product_id)
+            .filter(
+                product_id=product_id,
+                is_visible=True,
+                )
             .select_related(
                 "user",
                 "product",
@@ -71,6 +74,31 @@ class ReviewService:
     @staticmethod
     def list_all_reviews():
 
+        return (
+            Review.objects
+            .select_related(
+                "user",
+                "product",
+                "variant",
+            )
+            .order_by("-created_at")
+        )
+
+    @staticmethod
+    def list_public_reviews():
+        return (
+            Review.objects
+            .filter(is_visible=True)
+            .select_related(
+                "user",
+                "product",
+                "variant",
+            )
+            .order_by("-created_at")
+        )
+
+    @staticmethod
+    def list_admin_reviews():
         return (
             Review.objects
             .select_related(

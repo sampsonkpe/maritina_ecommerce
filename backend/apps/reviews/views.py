@@ -5,11 +5,14 @@ from rest_framework.permissions import (
     AllowAny,
     IsAuthenticated,
 )
+from apps.users.permissions import IsAdminUser
+from django.shortcuts import get_object_or_404
 
 from .models import Review
 from .serializers import (
     ReviewSerializer,
     ReviewCreateSerializer,
+    AdminReviewSerializer,
 )
 from .services import ReviewService
 
@@ -20,7 +23,7 @@ class AllReviewsView(APIView):
 
     def get(self, request):
 
-        reviews = ReviewService.list_all_reviews()
+        reviews = ReviewService.list_public_reviews()
 
         serializer = ReviewSerializer(
             reviews,
@@ -92,4 +95,63 @@ class CreateReviewView(APIView):
         return Response(
             ReviewSerializer(review).data,
             status=status.HTTP_201_CREATED,
+        )
+
+class AdminReviewsView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        reviews = ReviewService.list_admin_reviews()
+
+        serializer = AdminReviewSerializer(
+            reviews,
+            many=True,
+        )
+
+        return Response(serializer.data)
+
+
+class AdminReviewDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def patch(self, request, review_id):
+        review = get_object_or_404(
+            Review,
+            id=review_id,
+        )
+
+        is_visible = request.data.get("is_visible")
+
+        if not isinstance(is_visible, bool):
+            return Response(
+                {"error": "is_visible must be a boolean."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        review.is_visible = is_visible
+        review.save(update_fields=["is_visible"])
+
+        return Response(
+            {
+                "message": (
+                    "Review restored successfully."
+                    if is_visible
+                    else "Review hidden successfully."
+                ),
+                "review": AdminReviewSerializer(review).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, review_id):
+        review = get_object_or_404(
+            Review,
+            id=review_id,
+        )
+
+        review.delete()
+
+        return Response(
+            {"message": "Review deleted permanently."},
+            status=status.HTTP_200_OK,
         )
