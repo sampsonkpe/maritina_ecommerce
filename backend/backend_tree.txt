@@ -130,6 +130,7 @@
 │       ├── admin.py
 │       ├── apps.py
 │       ├── models.py
+│       ├── permissions.py
 │       ├── serializers.py
 │       ├── services.py
 │       ├── tests.py
@@ -150,4 +151,4 @@
 ├── package.json
 └── requirements.txt
 
-20 directories, 131 files
+20 directories, 132 files

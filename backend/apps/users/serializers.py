@@ -37,12 +37,16 @@ class ProfileSerializer(serializers.ModelSerializer):
             "phone",
             "full_name",
             "email_verified",
+            "is_staff",
+            "is_superuser",
         ]
 
         read_only_fields = [
             "id",
             "email",
             "email_verified",
+            "is_staff",
+            "is_superuser",
         ]
 
     def validate_username(self, value):

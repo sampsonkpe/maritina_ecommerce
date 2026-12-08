@@ -15,6 +15,7 @@ import {
   ChartLineData02Icon,
 } from "@hugeicons/core-free-icons";
 
+import { useAuth } from "../../context/AuthContext";
 import LogoutButton from "../auth/LogoutButton";
 
 interface AdminSidebarProps {
@@ -69,6 +70,18 @@ const navigation = [
     path: "/admin/settings",
     icon: Setting07Icon,
   },
+  {
+    label: "Admin Accounts",
+    path: "/admin/admins",
+    icon: UserIcon,
+    superAdminOnly: true,
+  },
+  {
+    label: "Activity Logs",
+    path: "/admin/activity-logs",
+    icon: ChartLineData02Icon,
+    superAdminOnly: true,
+  },
 ];
 
 export default function AdminSidebar({
@@ -76,6 +89,11 @@ export default function AdminSidebar({
   onClose,
 }: AdminSidebarProps) {
   const location = useLocation();
+  const { user } = useAuth();
+
+  const visibleNavigation = navigation.filter(
+    (item) => !item.superAdminOnly || user?.is_superuser
+  );
 
   useEffect(() => {
     onClose();
@@ -99,7 +117,6 @@ export default function AdminSidebar({
 
   return (
     <>
-      {/* Mobile backdrop */}
       {open && (
         <button
           type="button"
@@ -119,14 +136,9 @@ export default function AdminSidebar({
           backdrop-blur-xl
           transition-transform duration-300 ease-out
           lg:translate-x-0
-          ${
-            open
-              ? "translate-x-0"
-              : "-translate-x-full"
-          }
+          ${open ? "translate-x-0" : "-translate-x-full"}
         `}
       >
-        {/* Branding */}
         <div className="flex min-h-16 items-center justify-between border-b border-(--color-border) px-6">
           <Link
             to="/admin"
@@ -155,13 +167,12 @@ export default function AdminSidebar({
           </button>
         </div>
 
-        {/* Navigation */}
         <nav className="flex-1 space-y-1 overflow-y-auto p-4">
-          {navigation.map((item) => (
+          {visibleNavigation.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
-              end={item.end}
+              end={"end" in item ? item.end : false}
               className={({ isActive }) =>
                 `
                   flex items-center gap-3
@@ -191,7 +202,6 @@ export default function AdminSidebar({
           ))}
         </nav>
 
-        {/* Footer actions */}
         <div className="space-y-2 border-t border-(--color-border) p-4">
           <Link
             to="/"

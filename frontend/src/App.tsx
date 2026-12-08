@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import MainLayout from "./layouts/MainLayout";
 import AdminLayout from "./layouts/AdminLayout";
@@ -130,13 +130,17 @@ export default function App() {
 
         {/* Admin */}
         <Route
+          path="/admin"
           element={
             <AdminRoute>
               <AdminLayout />
             </AdminRoute>
           }
         >
-          <Route path="/admin/orders" element={<AdminOrdersPage />} />
+          {/* Temporary destination until AdminDashboardPage is implemented */}
+          <Route index element={<Navigate to="/admin/orders" replace />} />
+
+          <Route path="orders" element={<AdminOrdersPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

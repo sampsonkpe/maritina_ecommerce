@@ -2,8 +2,9 @@ from django.core.exceptions import ValidationError
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAdminUser
 from rest_framework import status
+
+from apps.users.permissions import IsAdminUser
 
 from .models import Order
 from .serializers import OrderSerializer
@@ -83,8 +84,6 @@ class AdminCancelOrderView(APIView):
                 updated_by=request.user,
             )
 
-            # Cancellation is complete only after the refund
-            # has been successfully processed.
             if order.status == STATUS_CANCELLED:
                 return Response(
                     {
@@ -95,8 +94,6 @@ class AdminCancelOrderView(APIView):
                     status=status.HTTP_200_OK,
                 )
 
-            # Refund is still awaiting confirmation.
-            # The order must remain in its existing status.
             return Response(
                 {
                     "message": (

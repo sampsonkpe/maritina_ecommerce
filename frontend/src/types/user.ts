@@ -5,4 +5,5 @@ export interface User {
   phone: string | null;
   full_name: string;
   is_staff: boolean;
+  is_superuser: boolean;
 }

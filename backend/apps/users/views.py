@@ -1,14 +1,19 @@
+from django.contrib.auth import get_user_model
+
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework import status
 
-from django.contrib.auth import get_user_model
+from rest_framework_simplejwt.tokens import RefreshToken
 
-from .serializers import RegisterSerializer, ProfileSerializer, ChangePasswordSerializer
+from .serializers import (
+    RegisterSerializer,
+    ProfileSerializer,
+    ChangePasswordSerializer,
+)
 from .services import UserService
 
-from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
 
@@ -28,7 +33,6 @@ class RegisterView(APIView):
         data = serializer.validated_data
 
         try:
-
             user = UserService.register(
                 username=data.get("username"),
                 email=data.get("email"),
@@ -61,6 +65,7 @@ class RegisterView(APIView):
                         "phone": user.phone,
                         "full_name": user.full_name,
                         "is_staff": user.is_staff,
+                        "is_superuser": user.is_superuser,
                     },
                     "tokens": tokens,
                 },
@@ -68,11 +73,11 @@ class RegisterView(APIView):
             )
 
         except ValueError as e:
-
             return Response(
                 {"error": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
 
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
@@ -106,10 +111,11 @@ class MeView(APIView):
             "user": ProfileSerializer(user).data
         })
 
+
 class LoginView(APIView):
     permission_classes = [AllowAny]
-    def post(self, request):
 
+    def post(self, request):
         identifier = request.data.get("identifier")
         password = request.data.get("password")
 
@@ -118,23 +124,25 @@ class LoginView(APIView):
         if not user:
             return Response(
                 {"error": "Invalid credentials"},
-                status=401
+                status=status.HTTP_401_UNAUTHORIZED,
             )
 
         tokens = UserService.get_tokens(user)
 
         return Response({
             "user": {
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "phone": user.phone,
-            "full_name": user.full_name,
-            "is_staff": user.is_staff,
-        },
-            "tokens": tokens
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "phone": user.phone,
+                "full_name": user.full_name,
+                "is_staff": user.is_staff,
+                "is_superuser": user.is_superuser,
+            },
+            "tokens": tokens,
         })
-        
+
+
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -144,39 +152,43 @@ class LogoutView(APIView):
             token = RefreshToken(refresh_token)
             token.blacklist()
 
-            return Response({"message": "Logged out successfully"}, status=200)
+            return Response(
+                {"message": "Logged out successfully"},
+                status=status.HTTP_200_OK,
+            )
 
         except Exception:
-            return Response({"error": "Invalid token"}, status=400)
-    
+            return Response(
+                {"error": "Invalid token"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
 
 class VerifyEmailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, token):
-
         try:
             user, newly_verified = (
                 UserService.verify_email(token)
             )
 
-            return Response(
-                {
-                    "message": (
-                        "Email verified successfully."
-                        if newly_verified
-                        else "Your email is already verified."
-                    ),
-                    "email": user.email,
-                    "already_verified": not newly_verified,
-                }
-            )
+            return Response({
+                "message": (
+                    "Email verified successfully."
+                    if newly_verified
+                    else "Your email is already verified."
+                ),
+                "email": user.email,
+                "already_verified": not newly_verified,
+            })
 
         except ValueError as e:
             return Response(
                 {"error": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
 
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
@@ -195,12 +207,8 @@ class ChangePasswordView(APIView):
         try:
             UserService.change_password(
                 user=request.user,
-                current_password=data[
-                    "current_password"
-                ],
-                new_password=data[
-                    "new_password"
-                ],
+                current_password=data["current_password"],
+                new_password=data["new_password"],
             )
 
         except ValueError as e:
@@ -211,8 +219,7 @@ class ChangePasswordView(APIView):
 
         return Response(
             {
-                "message":
-                    "Password changed successfully."
+                "message": "Password changed successfully."
             },
             status=status.HTTP_200_OK,
         )
