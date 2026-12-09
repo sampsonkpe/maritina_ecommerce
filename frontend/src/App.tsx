@@ -12,6 +12,7 @@ import RegisterPage from "./pages/Register/RegisterPage";
 import AddressesPage from "./pages/Addresses/AddressesPage";
 import CheckoutPage from "./pages/Checkout/CheckoutPage";
 import OrdersPage from "./pages/Orders/OrdersPage";
+import AdminDashboardPage from "./pages/Admin/AdminDashboardPage";
 import AdminOrdersPage from "./pages/Admin/AdminOrdersPage";
 
 import ProtectedRoute from "./components/auth/ProtectedRoute";
@@ -137,10 +138,22 @@ export default function App() {
             </AdminRoute>
           }
         >
-          {/* Temporary destination until AdminDashboardPage is implemented */}
-          <Route index element={<Navigate to="/admin/orders" replace />} />
+          {/* Dashboard */}
+          <Route index element={<AdminDashboardPage />} />
 
+          {/* Implemented admin pages */}
           <Route path="orders" element={<AdminOrdersPage />} />
+
+          {/* Temporary redirects until these pages are implemented */}
+          <Route path="products" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="inventory" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="customers" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="payments" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="reviews" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="analytics" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="settings" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="admins" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="activity-logs" element={<Navigate to="/admin/orders" replace />} />
         </Route>
       </Routes>
     </BrowserRouter>
