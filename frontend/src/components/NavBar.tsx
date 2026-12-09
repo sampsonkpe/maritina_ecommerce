@@ -373,7 +373,7 @@ export default function NavBar() {
                 </>
               ) : user?.is_staff ? (
                 <NavLink
-                  to="/admin/orders"
+                  to="/admin"
                   className={navLinkClasses}
                 >
                   <HugeiconsIcon
@@ -591,7 +591,7 @@ export default function NavBar() {
           ) : user?.is_staff ? (
             <>
               <NavLink
-                to="/admin/orders"
+                to="/admin"
                 onClick={closeMobileMenu}
                 className={mobileLinkClasses}
               >

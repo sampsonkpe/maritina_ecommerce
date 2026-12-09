@@ -347,7 +347,7 @@ export default function AdminDashboardPage() {
           />
 
           <MetricCard
-            title="Revenue"
+            title="Total Revenue"
             value={
               ordersLoading
                 ? "—"
@@ -357,7 +357,7 @@ export default function AdminDashboardPage() {
           />
 
           <MetricCard
-            title="Products"
+            title="Total Products"
             value={productsLoading ? "—" : productStats.total}
             description="Products in your catalogue"
           />
@@ -376,7 +376,7 @@ export default function AdminDashboardPage() {
           Order Overview
         </h2>
 
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-2">
           <MetricCard
             title="Completed Orders"
             value={ordersLoading ? "—" : orderStats.completed}
@@ -387,12 +387,6 @@ export default function AdminDashboardPage() {
             title="Cancelled Orders"
             value={ordersLoading ? "—" : orderStats.cancelled}
             description="Orders cancelled"
-          />
-
-          <MetricCard
-            title="Pending Payments"
-            value={ordersLoading ? "—" : orderStats.pendingPayments}
-            description="Awaiting payment"
           />
         </div>
       </section>

@@ -7,6 +7,7 @@ import {
 } from "@hugeicons/core-free-icons";
 
 import AdminSidebar from "../components/admin/AdminSidebar";
+import Footer from "../components/Footer";
 
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -45,6 +46,8 @@ export default function AdminLayout() {
         <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
+
+        <Footer />
       </div>
     </div>
   );
