@@ -15,6 +15,7 @@ import {
 } from "../../constants/order";
 
 import { formatCurrency } from "../../utils/currency";
+import { formatStatus } from "../../utils/status";
 
 import PageHeader from "../../components/common/PageHeader";
 import PageContainer from "../../components/common/PageContainer";
@@ -171,10 +172,6 @@ export default function AdminDashboardPage() {
   const orderStats = useMemo(() => {
     const total = orders.length;
 
-    const pending = orders.filter(
-      (order) => order.status === ORDER_STATUS.PENDING
-    ).length;
-
     const active = orders.filter((order) =>
       [
         ORDER_STATUS.CONFIRMED,
@@ -227,7 +224,6 @@ export default function AdminDashboardPage() {
 
     return {
       total,
-      pending,
       active,
       completed,
       cancelled,
@@ -269,34 +265,24 @@ export default function AdminDashboardPage() {
     [orders]
   );
 
-  const statusBreakdown = [
-    {
-      label: "Pending",
-      count: orderStats.pending,
-      colour: "bg-amber-500",
-      chartColour: "#f59e0b",
-    },
-    {
-      label: "Processing",
-      count: orderStats.active,
-      colour: "bg-(--color-accent)",
-      chartColour: "var(--color-accent)",
-    },
-    {
-      label: "Completed",
-      count: orderStats.completed,
-      colour: "bg-emerald-500",
-      chartColour: "#10b981",
-    },
-    {
-      label: "Cancelled",
-      count: orderStats.cancelled,
-      colour: "bg-red-500",
-      chartColour: "#ef4444",
-    },
-  ];
+  // Individual order status breakdown.
+  // PENDING is excluded because it is not an order status in this system.
+  const statusBreakdown = useMemo(
+    () =>
+      Object.values(ORDER_STATUS)
+        .filter((status) => status !== ORDER_STATUS.PENDING)
+        .map((status) => ({
+          status,
+          label: formatStatus(status),
+          count: orders.filter(
+            (order) => order.status === status
+          ).length,
+        })),
+    [orders]
+  );
 
-  const statusChartBackground = useMemo(() => {
+  // Doughnut chart background.
+  const statusChartBackground = (() => {
     if (orderStats.total === 0) {
       return "var(--color-surface-muted)";
     }
@@ -309,17 +295,11 @@ export default function AdminDashboardPage() {
       currentPercentage +=
         (item.count / orderStats.total) * 100;
 
-      return `${item.chartColour} ${start}% ${currentPercentage}%`;
+      return `${getChartColour(item.status)} ${start}% ${currentPercentage}%`;
     });
 
     return `conic-gradient(${segments.join(", ")})`;
-  }, [
-    orderStats.total,
-    orderStats.pending,
-    orderStats.active,
-    orderStats.completed,
-    orderStats.cancelled,
-  ]);
+  })();
 
   const showLoading = ordersLoading && productsLoading;
 
@@ -339,10 +319,6 @@ export default function AdminDashboardPage() {
           title="Dashboard"
           className="mb-0"
         />
-
-        <p className="text-sm text-(--color-text-muted)">
-          Store overview
-        </p>
       </div>
 
       {ordersError && (
@@ -400,17 +376,11 @@ export default function AdminDashboardPage() {
           Order Overview
         </h2>
 
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <MetricCard
-            title="Pending Orders"
-            value={ordersLoading ? "—" : orderStats.pending}
-            description="Awaiting confirmation"
-          />
-
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
           <MetricCard
             title="Completed Orders"
             value={ordersLoading ? "—" : orderStats.completed}
-            description="Delivered or collected"
+            description="Delivered or Picked up"
           />
 
           <MetricCard
@@ -548,16 +518,16 @@ export default function AdminDashboardPage() {
 
         <div
           className="
-            grid grid-cols-1 gap-8
+            grid grid-cols-1 gap-7
             rounded-2xl border border-(--color-border)
             bg-(--color-surface)
             p-5 sm:p-6
-            md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]
+            md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]
             md:items-center
           "
         >
           {/* Doughnut Chart */}
-          <div className="flex flex-col items-center justify-center">
+          <div className="flex items-center justify-center">
             <div
               className="
                 relative flex size-48 items-center justify-center
@@ -567,7 +537,9 @@ export default function AdminDashboardPage() {
                 background: statusChartBackground,
               }}
               role="img"
-              aria-label={`Order status breakdown: ${orderStats.pending} pending, ${orderStats.active} processing, ${orderStats.completed} completed, ${orderStats.cancelled} cancelled.`}
+              aria-label={`Order status breakdown: ${statusBreakdown
+                .map((item) => `${item.count} ${item.label}`)
+                .join(", ")}.`}
             >
               <div
                 className="
@@ -588,7 +560,7 @@ export default function AdminDashboardPage() {
           </div>
 
           {/* Chart Legend */}
-          <div className="space-y-5">
+          <div className="space-y-3">
             {statusBreakdown.map((item) => {
               const percentage =
                 orderStats.total > 0
@@ -596,30 +568,35 @@ export default function AdminDashboardPage() {
                   : 0;
 
               return (
-                <div key={item.label}>
-                  <div className="flex items-center justify-between gap-4 text-sm">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`size-3 shrink-0 rounded-full ${item.colour}`}
-                      />
+                <div
+                  key={item.status}
+                  className="
+                    grid grid-cols-[minmax(0,1fr)_3.5rem_5.5rem]
+                    items-center gap-3
+                  "
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: getChartColour(item.status),
+                      }}
+                    />
 
-                      <span className="font-medium">
-                        {item.label}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="text-(--color-text-muted)">
-                        {ordersLoading ? "—" : item.count}
-                      </span>
-
-                      <span className="w-14 text-right text-xs text-(--color-text-muted)">
-                        {ordersLoading
-                          ? "—"
-                          : `${percentage.toFixed(1)}%`}
-                      </span>
-                    </div>
+                    <span className="truncate text-sm font-medium">
+                      {item.label}
+                    </span>
                   </div>
+
+                  <span className="text-center text-sm text-(--color-text-muted) tabular-nums">
+                    {ordersLoading ? "—" : item.count}
+                  </span>
+
+                  <span className="text-right text-sm font-medium tabular-nums">
+                    {ordersLoading
+                      ? "—"
+                      : `${percentage.toFixed(1)}%`}
+                  </span>
                 </div>
               );
             })}
@@ -729,4 +706,33 @@ export default function AdminDashboardPage() {
       </section>
     </PageContainer>
   );
+}
+
+// Chart colours corresponding to the existing status badge palette.
+function getChartColour(status: string): string {
+  switch (status) {
+    case ORDER_STATUS.CONFIRMED:
+      return "#06b6d4";
+
+    case ORDER_STATUS.PREPARING:
+      return "#3b82f6";
+
+    case ORDER_STATUS.OUT_FOR_DELIVERY:
+      return "#a855f7";
+
+    case ORDER_STATUS.READY_FOR_PICKUP:
+      return "#8b5cf6";
+
+    case ORDER_STATUS.DELIVERED:
+      return "#22c55e";
+
+    case ORDER_STATUS.PICKED_UP:
+      return "#10b981";
+
+    case ORDER_STATUS.CANCELLED:
+      return "#ef4444";
+
+    default:
+      return "#9ca3af";
+  }
 }
