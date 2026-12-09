@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
 import { orderService } from "../../services/orderService";
@@ -22,6 +23,9 @@ import AdminOrderDetails from "../../components/orders/AdminOrderDetails";
 import OrderFooter from "../../components/orders/OrderFooter";
 
 export default function AdminOrdersPage() {
+  const [searchParams] = useSearchParams();
+  const processedOrderId = useRef<number | null>(null);
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -122,6 +126,53 @@ export default function AdminOrdersPage() {
     deliveryTypeFilter,
     debouncedSearch,
   ]);
+
+  /*
+   * Open a specific order when navigating from the dashboard.
+   * Example: /admin/orders?order=31
+   */
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+
+    const orderId = Number(searchParams.get("order"));
+
+    if (
+      !Number.isInteger(orderId) ||
+      orderId <= 0 ||
+      processedOrderId.current === orderId
+    ) {
+      return;
+    }
+
+    const orderExists = orders.some(
+      (order) => order.id === orderId
+    );
+
+    if (!orderExists) {
+      return;
+    }
+
+    processedOrderId.current = orderId;
+
+    window.requestAnimationFrame(() => {
+      setExpandedOrders((current) =>
+        current.includes(orderId)
+          ? current
+          : [...current, orderId]
+      );
+
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById(`admin-order-${orderId}`)
+          ?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+      });
+    });
+  }, [loading, orders, searchParams]);
 
   /*
    * Refresh orders while cancellation refunds are active.
@@ -435,7 +486,9 @@ export default function AdminOrdersPage() {
         return (
           <article
             key={order.id}
+            id={`admin-order-${order.id}`}
             className="
+              scroll-mt-24
               rounded-3xl
               border
               border-(--color-border)

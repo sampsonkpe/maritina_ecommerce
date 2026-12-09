@@ -1,16 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  Boxes,
-  CheckCircle2,
-  Clock3,
-  CreditCard,
-  Package,
-  ShoppingBag,
-  Truck,
-  XCircle,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { orderService } from "../../services/orderService";
 import { productService } from "../../services/productService";
@@ -29,57 +20,41 @@ import PageHeader from "../../components/common/PageHeader";
 import PageContainer from "../../components/common/PageContainer";
 import LoadingState from "../../components/common/LoadingState";
 import Alert from "../../components/common/Alert";
+import StatusBadge from "../../components/common/StatusBadge";
 
 interface MetricCardProps {
   title: string;
   value: string | number;
   description: string;
-  icon: React.ReactNode;
 }
 
 function MetricCard({
   title,
   value,
   description,
-  icon,
 }: MetricCardProps) {
   return (
     <article
       className="
+        flex min-w-0 flex-col justify-between
         rounded-2xl
-        border
-        border-(--color-border)
+        border border-(--color-border)
         bg-(--color-surface)
-        p-5
+        p-4
         sm:p-6
       "
     >
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-sm text-(--color-text-muted)">
-            {title}
-          </p>
+      <p className="text-sm font-medium text-(--color-text-muted)">
+        {title}
+      </p>
 
-          <p className="mt-3 text-2xl font-bold tracking-tight">
-            {value}
-          </p>
+      <p className="mt-4 break-words text-3xl font-bold tracking-tight sm:text-4xl">
+        {value}
+      </p>
 
-          <p className="mt-2 text-xs text-(--color-text-muted)">
-            {description}
-          </p>
-        </div>
-
-        <div
-          className="
-            rounded-xl
-            bg-(--color-surface-muted)
-            p-3
-            text-(--color-text)
-          "
-        >
-          {icon}
-        </div>
-      </div>
+      <p className="mt-3 text-xs leading-5 text-(--color-text-muted) sm:text-sm">
+        {description}
+      </p>
     </article>
   );
 }
@@ -92,32 +67,34 @@ function formatDate(date: string) {
   }).format(new Date(date));
 }
 
-function formatStatus(status: string) {
-  return status
-    .toLowerCase()
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (character) =>
-      character.toUpperCase()
-    );
-}
+function DashboardLink({
+  to,
+  children,
+}: {
+  to: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      to={to}
+      className="
+        group inline-flex items-center gap-2
+        text-sm font-medium
+        transition-opacity hover:opacity-70
+      "
+    >
+      {children}
 
-function getStatusClasses(status: string) {
-  switch (status) {
-    case ORDER_STATUS.DELIVERED:
-    case ORDER_STATUS.PICKED_UP:
-    case PAYMENT_STATUS.PAID:
-      return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
-
-    case ORDER_STATUS.CANCELLED:
-    case PAYMENT_STATUS.FAILED:
-      return "bg-red-500/10 text-red-700 dark:text-red-400";
-
-    case PAYMENT_STATUS.REFUNDED:
-      return "bg-purple-500/10 text-purple-700 dark:text-purple-400";
-
-    default:
-      return "bg-amber-500/10 text-amber-700 dark:text-amber-400";
-  }
+      <ArrowRight
+        size={18}
+        aria-hidden="true"
+        className="
+          transition-transform duration-300
+          group-hover:translate-x-1
+        "
+      />
+    </Link>
+  );
 }
 
 export default function AdminDashboardPage() {
@@ -268,21 +245,15 @@ export default function AdminDashboardPage() {
       (product) => product.variants ?? []
     );
 
-    const totalVariants = variants.length;
-
-    const outOfStock = variants.filter(
-      (variant) => variant.stock <= 0
-    ).length;
-
-    const unavailable = variants.filter(
-      (variant) => !variant.is_available
-    ).length;
-
     return {
       total: products.length,
-      totalVariants,
-      outOfStock,
-      unavailable,
+      totalVariants: variants.length,
+      outOfStock: variants.filter(
+        (variant) => variant.stock <= 0
+      ).length,
+      unavailable: variants.filter(
+        (variant) => !variant.is_available
+      ).length,
     };
   }, [products]);
 
@@ -302,20 +273,53 @@ export default function AdminDashboardPage() {
     {
       label: "Pending",
       count: orderStats.pending,
+      colour: "bg-amber-500",
+      chartColour: "#f59e0b",
     },
     {
       label: "Processing",
       count: orderStats.active,
+      colour: "bg-(--color-accent)",
+      chartColour: "var(--color-accent)",
     },
     {
       label: "Completed",
       count: orderStats.completed,
+      colour: "bg-emerald-500",
+      chartColour: "#10b981",
     },
     {
       label: "Cancelled",
       count: orderStats.cancelled,
+      colour: "bg-red-500",
+      chartColour: "#ef4444",
     },
   ];
+
+  const statusChartBackground = useMemo(() => {
+    if (orderStats.total === 0) {
+      return "var(--color-surface-muted)";
+    }
+
+    let currentPercentage = 0;
+
+    const segments = statusBreakdown.map((item) => {
+      const start = currentPercentage;
+
+      currentPercentage +=
+        (item.count / orderStats.total) * 100;
+
+      return `${item.chartColour} ${start}% ${currentPercentage}%`;
+    });
+
+    return `conic-gradient(${segments.join(", ")})`;
+  }, [
+    orderStats.total,
+    orderStats.pending,
+    orderStats.active,
+    orderStats.completed,
+    orderStats.cancelled,
+  ]);
 
   const showLoading = ordersLoading && productsLoading;
 
@@ -330,13 +334,13 @@ export default function AdminDashboardPage() {
 
   return (
     <PageContainer maxWidth="6xl">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <PageHeader
           title="Dashboard"
-          className="mb-2"
+          className="mb-0"
         />
 
-        <p className="mb-6 text-sm text-(--color-text-muted)">
+        <p className="text-sm text-(--color-text-muted)">
           Store overview
         </p>
       </div>
@@ -353,18 +357,17 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Overview metrics */}
+      {/* Overview */}
       <section>
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-[0.16em] text-(--color-text-muted)">
           Overview
         </h2>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <MetricCard
             title="Total Orders"
             value={ordersLoading ? "—" : orderStats.total}
-            description="All retrieved orders"
-            icon={<ShoppingBag size={21} />}
+            description="Orders placed through the store"
           />
 
           <MetricCard
@@ -374,90 +377,76 @@ export default function AdminDashboardPage() {
                 ? "—"
                 : formatCurrency(orderStats.revenue)
             }
-            description="Paid orders, less recorded refunds"
-            icon={<CreditCard size={21} />}
+            description="Paid orders, after recorded refunds"
           />
 
           <MetricCard
             title="Products"
             value={productsLoading ? "—" : productStats.total}
-            description="Products in the catalogue"
-            icon={<Package size={21} />}
+            description="Products in your catalogue"
           />
 
           <MetricCard
             title="Active Orders"
             value={ordersLoading ? "—" : orderStats.active}
-            description="Orders currently being processed"
-            icon={<Truck size={21} />}
+            description="Orders currently in progress"
           />
         </div>
       </section>
 
-      {/* Order overview */}
+      {/* Order Overview */}
       <section className="mt-10">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-[0.16em] text-(--color-text-muted)">
           Order Overview
         </h2>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <MetricCard
             title="Pending Orders"
             value={ordersLoading ? "—" : orderStats.pending}
             description="Awaiting confirmation"
-            icon={<Clock3 size={21} />}
           />
 
           <MetricCard
             title="Completed Orders"
             value={ordersLoading ? "—" : orderStats.completed}
-            description="Delivered or picked up"
-            icon={<CheckCircle2 size={21} />}
+            description="Delivered or collected"
           />
 
           <MetricCard
             title="Cancelled Orders"
             value={ordersLoading ? "—" : orderStats.cancelled}
-            description="Orders marked as cancelled"
-            icon={<XCircle size={21} />}
+            description="Orders cancelled"
           />
 
           <MetricCard
             title="Pending Payments"
-            value={
-              ordersLoading ? "—" : orderStats.pendingPayments
-            }
+            value={ordersLoading ? "—" : orderStats.pendingPayments}
             description="Awaiting payment"
-            icon={<CreditCard size={21} />}
           />
         </div>
       </section>
 
-      {/* Product and payment summaries */}
+      {/* Inventory and Payments */}
       <section className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div
+        <article
           className="
-            rounded-2xl
-            border
-            border-(--color-border)
-            bg-(--color-surface)
-            p-5
-            sm:p-6
+            rounded-2xl border border-(--color-border)
+            bg-(--color-surface) p-5 sm:p-6
           "
         >
-          <div className="flex items-center gap-3">
-            <Boxes size={21} />
-            <h2 className="font-semibold">Inventory Overview</h2>
-          </div>
+          <h2 className="text-lg font-semibold">
+            Inventory Overview
+          </h2>
 
           {productsLoading ? (
             <p className="mt-6 text-sm text-(--color-text-muted)">
               Loading inventory...
             </p>
           ) : (
-            <div className="mt-6 grid grid-cols-2 gap-5">
+            <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-7">
               <div>
-                <p className="text-2xl font-bold">
+                <p className="text-3xl font-bold">
                   {productStats.totalVariants}
                 </p>
                 <p className="mt-1 text-sm text-(--color-text-muted)">
@@ -466,7 +455,7 @@ export default function AdminDashboardPage() {
               </div>
 
               <div>
-                <p className="text-2xl font-bold">
+                <p className="text-3xl font-bold">
                   {productStats.outOfStock}
                 </p>
                 <p className="mt-1 text-sm text-(--color-text-muted)">
@@ -475,7 +464,7 @@ export default function AdminDashboardPage() {
               </div>
 
               <div>
-                <p className="text-2xl font-bold">
+                <p className="text-3xl font-bold">
                   {productStats.unavailable}
                 </p>
                 <p className="mt-1 text-sm text-(--color-text-muted)">
@@ -485,48 +474,31 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          <Link
-            to="/admin/products"
-            className="
-              mt-6
-              inline-flex
-              items-center
-              gap-2
-              text-sm
-              font-medium
-              text-(--color-text)
-              transition-opacity
-              hover:opacity-70
-            "
-          >
-            Manage products
-            <ArrowRight size={16} />
-          </Link>
-        </div>
+          <div className="mt-7">
+            <DashboardLink to="/admin/products">
+              Manage products
+            </DashboardLink>
+          </div>
+        </article>
 
-        <div
+        <article
           className="
-            rounded-2xl
-            border
-            border-(--color-border)
-            bg-(--color-surface)
-            p-5
-            sm:p-6
+            rounded-2xl border border-(--color-border)
+            bg-(--color-surface) p-5 sm:p-6
           "
         >
-          <div className="flex items-center gap-3">
-            <CreditCard size={21} />
-            <h2 className="font-semibold">Payment Overview</h2>
-          </div>
+          <h2 className="text-lg font-semibold">
+            Payment Overview
+          </h2>
 
           {ordersLoading ? (
             <p className="mt-6 text-sm text-(--color-text-muted)">
               Loading payment information...
             </p>
           ) : (
-            <div className="mt-6 grid grid-cols-2 gap-5">
+            <div className="mt-7 grid grid-cols-2 gap-x-4 gap-y-7">
               <div>
-                <p className="text-2xl font-bold">
+                <p className="text-3xl font-bold">
                   {orderStats.pendingPayments}
                 </p>
                 <p className="mt-1 text-sm text-(--color-text-muted)">
@@ -535,7 +507,7 @@ export default function AdminDashboardPage() {
               </div>
 
               <div>
-                <p className="text-2xl font-bold">
+                <p className="text-3xl font-bold">
                   {orderStats.failedPayments}
                 </p>
                 <p className="mt-1 text-sm text-(--color-text-muted)">
@@ -544,132 +516,156 @@ export default function AdminDashboardPage() {
               </div>
 
               <div>
-                <p className="text-2xl font-bold">
+                <p className="text-3xl font-bold">
                   {orderStats.refundedOrders}
                 </p>
                 <p className="mt-1 text-sm text-(--color-text-muted)">
-                  Fully refunded orders
+                  Refunded orders
                 </p>
               </div>
             </div>
           )}
 
-          <Link
-            to="/admin/payments"
-            className="
-              mt-6
-              inline-flex
-              items-center
-              gap-2
-              text-sm
-              font-medium
-              text-(--color-text)
-              transition-opacity
-              hover:opacity-70
-            "
-          >
-            View payments
-            <ArrowRight size={16} />
-          </Link>
-        </div>
+          <div className="mt-7">
+            <DashboardLink to="/admin/payments">
+              View payments
+            </DashboardLink>
+          </div>
+        </article>
       </section>
 
-      {/* Order status breakdown */}
+      {/* Order Status */}
       <section className="mt-10">
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-(--color-text-muted)">
             Order Status
           </h2>
 
-          <Link
-            to="/admin/orders"
-            className="inline-flex items-center gap-2 text-sm font-medium hover:opacity-70"
-          >
+          <DashboardLink to="/admin/orders">
             All orders
-            <ArrowRight size={16} />
-          </Link>
+          </DashboardLink>
         </div>
 
-        <div className="rounded-2xl border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
-          {ordersLoading ? (
-            <p className="text-sm text-(--color-text-muted)">
-              Loading order statistics...
-            </p>
-          ) : (
-            <div className="space-y-5">
-              {statusBreakdown.map((item) => {
-                const percentage =
-                  orderStats.total > 0
-                    ? (item.count / orderStats.total) * 100
-                    : 0;
+        <div
+          className="
+            grid grid-cols-1 gap-8
+            rounded-2xl border border-(--color-border)
+            bg-(--color-surface)
+            p-5 sm:p-6
+            md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]
+            md:items-center
+          "
+        >
+          {/* Doughnut Chart */}
+          <div className="flex flex-col items-center justify-center">
+            <div
+              className="
+                relative flex size-48 items-center justify-center
+                rounded-full sm:size-56
+              "
+              style={{
+                background: statusChartBackground,
+              }}
+              role="img"
+              aria-label={`Order status breakdown: ${orderStats.pending} pending, ${orderStats.active} processing, ${orderStats.completed} completed, ${orderStats.cancelled} cancelled.`}
+            >
+              <div
+                className="
+                  absolute inset-[18%]
+                  flex flex-col items-center justify-center
+                  rounded-full bg-(--color-surface)
+                "
+              >
+                <span className="text-3xl font-bold tracking-tight">
+                  {ordersLoading ? "—" : orderStats.total}
+                </span>
 
-                return (
-                  <div key={item.label}>
-                    <div className="mb-2 flex items-center justify-between gap-4 text-sm">
+                <span className="mt-1 text-xs text-(--color-text-muted)">
+                  Total orders
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Chart Legend */}
+          <div className="space-y-5">
+            {statusBreakdown.map((item) => {
+              const percentage =
+                orderStats.total > 0
+                  ? (item.count / orderStats.total) * 100
+                  : 0;
+
+              return (
+                <div key={item.label}>
+                  <div className="flex items-center justify-between gap-4 text-sm">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`size-3 shrink-0 rounded-full ${item.colour}`}
+                      />
+
                       <span className="font-medium">
                         {item.label}
                       </span>
+                    </div>
 
+                    <div className="flex items-center gap-3">
                       <span className="text-(--color-text-muted)">
-                        {item.count}
+                        {ordersLoading ? "—" : item.count}
+                      </span>
+
+                      <span className="w-14 text-right text-xs text-(--color-text-muted)">
+                        {ordersLoading
+                          ? "—"
+                          : `${percentage.toFixed(1)}%`}
                       </span>
                     </div>
-
-                    <div className="h-2 overflow-hidden rounded-full bg-(--color-surface-muted)">
-                      <div
-                        className="h-full rounded-full bg-(--color-accent) transition-all"
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Delivery breakdown */}
+      {/* Fulfilment */}
       <section className="mt-10">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-[0.16em] text-(--color-text-muted)">
           Fulfilment
         </h2>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="rounded-2xl border border-(--color-border) bg-(--color-surface) p-5">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <article className="rounded-2xl border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
             <p className="text-sm text-(--color-text-muted)">
               Delivery orders
             </p>
-            <p className="mt-2 text-2xl font-bold">
+
+            <p className="mt-3 text-3xl font-bold">
               {ordersLoading ? "—" : orderStats.deliveryOrders}
             </p>
-          </div>
+          </article>
 
-          <div className="rounded-2xl border border-(--color-border) bg-(--color-surface) p-5">
+          <article className="rounded-2xl border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
             <p className="text-sm text-(--color-text-muted)">
               Pickup orders
             </p>
-            <p className="mt-2 text-2xl font-bold">
+
+            <p className="mt-3 text-3xl font-bold">
               {ordersLoading ? "—" : orderStats.pickupOrders}
             </p>
-          </div>
+          </article>
         </div>
       </section>
 
-      {/* Recent orders */}
+      {/* Recent Orders */}
       <section className="mt-10">
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-(--color-text-muted)">
             Recent Orders
           </h2>
 
-          <Link
-            to="/admin/orders"
-            className="inline-flex items-center gap-2 text-sm font-medium hover:opacity-70"
-          >
+          <DashboardLink to="/admin/orders">
             View all
-            <ArrowRight size={16} />
-          </Link>
+          </DashboardLink>
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-(--color-border) bg-(--color-surface)">
@@ -693,26 +689,22 @@ export default function AdminDashboardPage() {
                 return (
                   <Link
                     key={order.id}
-                    to="/admin/orders"
+                    to={`/admin/orders?order=${order.id}`}
                     className="
-                      flex
-                      flex-col
-                      gap-3
-                      px-5
-                      py-4
+                      flex flex-col gap-3
+                      px-5 py-4
                       transition-colors
                       hover:bg-(--color-surface-muted)
-                      sm:flex-row
-                      sm:items-center
+                      sm:flex-row sm:items-center
                       sm:justify-between
                     "
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-semibold">
                         Order #{order.id}
                       </p>
 
-                      <p className="mt-1 text-sm text-(--color-text-muted)">
+                      <p className="mt-1 truncate text-sm text-(--color-text-muted)">
                         {customer}
                       </p>
 
@@ -721,21 +713,10 @@ export default function AdminDashboardPage() {
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-                      <span
-                        className={`
-                          rounded-full
-                          px-3
-                          py-1
-                          text-xs
-                          font-medium
-                          ${getStatusClasses(order.status)}
-                        `}
-                      >
-                        {formatStatus(order.status)}
-                      </span>
+                    <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
+                      <StatusBadge status={order.status} />
 
-                      <span className="text-sm font-semibold">
+                      <span className="shrink-0 text-sm font-semibold">
                         {formatCurrency(order.total_amount)}
                       </span>
                     </div>
