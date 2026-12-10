@@ -15,6 +15,7 @@ from .models import (
     Product,
     ProductImage,
     ProductVariant,
+    ProductSettings,
 )
 
 
@@ -147,7 +148,9 @@ class ProductVariantAdmin(admin.ModelAdmin):
         "price",
         "stock",
         "low_stock_threshold",
+        "effective_low_stock_threshold",
         "is_available",
+        "is_low_stock",
     ]
 
     list_filter = [
@@ -237,3 +240,15 @@ class ProductImageAdmin(admin.ModelAdmin):
             form,
             change,
         )
+
+@admin.register(ProductSettings)
+class ProductSettingsAdmin(admin.ModelAdmin):
+    list_display = [
+        "low_stock_threshold",
+    ]
+
+    def has_add_permission(self, request):
+        return not ProductSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False

@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -276,15 +277,10 @@ class ProductVariant(models.Model):
 
     @property
     def effective_low_stock_threshold(self):
-        return (
-            self.low_stock_threshold
-            if self.low_stock_threshold is not None
-            else getattr(
-                settings,
-                "PRODUCT_LOW_STOCK_THRESHOLD",
-                self.DEFAULT_LOW_STOCK_THRESHOLD,
-            )
-        )
+        if self.low_stock_threshold is not None:
+            return self.low_stock_threshold
+
+        return ProductSettings.get_solo().low_stock_threshold
 
     @property
     def is_low_stock(self):
@@ -310,3 +306,34 @@ class ProductVariant(models.Model):
 
     def __str__(self):
         return f"{self.product.name} - {self.name}"
+
+
+class ProductSettings(models.Model):
+    low_stock_threshold = models.PositiveIntegerField(
+        default=5,
+        help_text=(
+            "Default stock quantity at which a product "
+            "variant is considered low in stock."
+        ),
+    )
+
+    class Meta:
+        verbose_name = "Product Settings"
+        verbose_name_plural = "Product Settings"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(
+            "Product settings cannot be deleted."
+        )
+
+    @classmethod
+    def get_solo(cls):
+        settings, _ = cls.objects.get_or_create(pk=1)
+        return settings
+
+    def __str__(self):
+        return "Product Settings"
