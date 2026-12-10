@@ -6,6 +6,9 @@ from .views import (
     ProductDetailView,
     ProductListView,
     ProductCreateView,
+    ProductSettingsView,
+    InventoryStockAdjustmentView,
+    LowStockVariantsView,
 )
 
 
@@ -19,4 +22,19 @@ urlpatterns = [
     ),
     path("create/", ProductCreateView.as_view(), name="product-create"),
     path("<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
+    path(
+        "inventory/settings/",
+        ProductSettingsView.as_view(),
+        name="inventory-settings",
+    ),
+    path(
+        "inventory/low-stock/",
+        LowStockVariantsView.as_view(),
+        name="inventory-low-stock",
+    ),
+    path(
+        "inventory/variants/<int:pk>/stock/",
+        InventoryStockAdjustmentView.as_view(),
+        name="inventory-stock-adjustment",
+    ),
 ]

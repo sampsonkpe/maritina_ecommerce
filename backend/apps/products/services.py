@@ -138,6 +138,18 @@ class ProductService:
 
         return product
 
+    @staticmethod
+    @transaction.atomic
+    def adjust_stock(variant, stock):
+        variant = ProductVariant.objects.select_for_update().get(
+            pk=variant.pk,
+        )
+
+        variant.stock = stock
+        variant.save(update_fields=["stock"])
+
+        return variant
+
 
 class CategoryService:
 

@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.db.models.deletion import ProtectedError
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from rest_framework.exceptions import ValidationError
@@ -13,6 +13,7 @@ from .models import (
     Product,
     ProductImage,
     ProductVariant,
+    ProductSettings,
 )
 from .services import ProductService, CategoryService
 
@@ -198,6 +199,10 @@ class ProductVariantModelTests(TestCase):
             stock=10,
         )
 
+        self.settings = ProductSettings.get_solo()
+        self.settings.low_stock_threshold = 5
+        self.settings.save()
+
     def test_variant_availability_when_stock_is_positive(self):
         self.assertTrue(self.variant.is_available)
 
@@ -226,7 +231,6 @@ class ProductVariantModelTests(TestCase):
         self.assertEqual(self.variant.stock, 0)
         self.assertFalse(self.variant.is_available)
 
-    @override_settings(PRODUCT_LOW_STOCK_THRESHOLD=5)
     def test_global_low_stock_threshold(self):
         self.variant.stock = 5
         self.variant.save()
@@ -238,7 +242,6 @@ class ProductVariantModelTests(TestCase):
 
         self.assertFalse(self.variant.is_low_stock)
 
-    @override_settings(PRODUCT_LOW_STOCK_THRESHOLD=5)
     def test_variant_can_override_global_low_stock_threshold(self):
         self.variant.low_stock_threshold = 10
         self.variant.stock = 8
@@ -251,7 +254,6 @@ class ProductVariantModelTests(TestCase):
 
         self.assertFalse(self.variant.is_low_stock)
 
-    @override_settings(PRODUCT_LOW_STOCK_THRESHOLD=5)
     def test_variant_uses_global_threshold_when_override_is_null(self):
         self.variant.low_stock_threshold = None
         self.variant.stock = 5
@@ -263,7 +265,6 @@ class ProductVariantModelTests(TestCase):
         )
         self.assertTrue(self.variant.is_low_stock)
 
-    @override_settings(PRODUCT_LOW_STOCK_THRESHOLD=5)
     def test_zero_stock_is_not_classified_as_low_stock(self):
         self.variant.stock = 0
         self.variant.save()
@@ -1106,3 +1107,279 @@ class ProductAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+# ---------------------------------------------------------------------
+# INVENTORY API TESTS
+# ---------------------------------------------------------------------
+
+class InventoryAPITests(APITestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.admin = User.objects.create_user(
+            email="inventory-admin@example.com",
+            password="TestPassword123!",
+            full_name="Inventory Administrator",
+            role="ADMIN",
+            is_staff=True,
+        )
+
+        self.customer = User.objects.create_user(
+            email="inventory-customer@example.com",
+            password="TestPassword123!",
+            full_name="Inventory Customer",
+        )
+
+        self.category = Category.objects.create(name="Food")
+
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            name="Regular",
+            price=Decimal("25.00"),
+            stock=10,
+        )
+
+        self.settings = ProductSettings.get_solo()
+        self.settings.low_stock_threshold = 5
+        self.settings.save()
+
+        self.stock_url = reverse(
+            "inventory-stock-adjustment",
+            kwargs={"pk": self.variant.pk},
+        )
+        self.low_stock_url = reverse("inventory-low-stock")
+        self.settings_url = reverse("inventory-settings")
+
+    def authenticate_as_admin(self):
+        self.client.force_authenticate(user=self.admin)
+
+    def authenticate_as_customer(self):
+        self.client.force_authenticate(user=self.customer)
+
+    # Stock adjustments
+
+    def test_admin_can_adjust_variant_stock(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.stock_url,
+            {"stock": 15},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock, 15)
+        self.assertTrue(self.variant.is_available)
+
+    def test_admin_can_set_stock_to_zero(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.stock_url,
+            {"stock": 0},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock, 0)
+        self.assertFalse(self.variant.is_available)
+
+    def test_admin_can_restore_stock(self):
+        self.variant.stock = 0
+        self.variant.save()
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.stock_url,
+            {"stock": 8},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock, 8)
+        self.assertTrue(self.variant.is_available)
+
+    def test_stock_adjustment_rejects_negative_stock(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.stock_url,
+            {"stock": -1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.stock, 10)
+
+    def test_stock_adjustment_requires_stock_value(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.stock_url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    # Inventory settings
+
+    def test_admin_can_view_inventory_settings(self):
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.settings_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["low_stock_threshold"], 5)
+
+    def test_admin_can_update_global_low_stock_threshold(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.settings_url,
+            {"low_stock_threshold": 8},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.settings.refresh_from_db()
+        self.assertEqual(self.settings.low_stock_threshold, 8)
+
+    def test_inventory_settings_reject_negative_threshold(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.settings_url,
+            {"low_stock_threshold": -1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.settings.refresh_from_db()
+        self.assertEqual(self.settings.low_stock_threshold, 5)
+
+    # Low-stock report
+
+    def test_low_stock_endpoint_returns_variants_at_global_threshold(self):
+        self.variant.stock = 5
+        self.variant.save()
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get("results", response.data)
+        variant_ids = [item["id"] for item in results]
+        self.assertIn(self.variant.id, variant_ids)
+
+    def test_low_stock_endpoint_excludes_variants_above_threshold(self):
+        self.variant.stock = 6
+        self.variant.save()
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get("results", response.data)
+        variant_ids = [item["id"] for item in results]
+        self.assertNotIn(self.variant.id, variant_ids)
+
+    def test_low_stock_endpoint_excludes_zero_stock_variants(self):
+        self.variant.stock = 0
+        self.variant.save()
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get("results", response.data)
+        variant_ids = [item["id"] for item in results]
+        self.assertNotIn(self.variant.id, variant_ids)
+
+    def test_low_stock_endpoint_respects_variant_threshold_override(self):
+        self.variant.low_stock_threshold = 10
+        self.variant.stock = 8
+        self.variant.save()
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get("results", response.data)
+        variant_ids = [item["id"] for item in results]
+        self.assertIn(self.variant.id, variant_ids)
+
+    def test_low_stock_endpoint_uses_global_threshold_when_override_is_null(self):
+        self.variant.low_stock_threshold = None
+        self.variant.stock = 5
+        self.variant.save()
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data.get("results", response.data)
+        variant_ids = [item["id"] for item in results]
+        self.assertIn(self.variant.id, variant_ids)
+
+    # Permissions
+
+    def test_anonymous_users_cannot_adjust_stock(self):
+        response = self.client.patch(
+            self.stock_url,
+            {"stock": 5},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_customers_cannot_adjust_stock(self):
+        self.authenticate_as_customer()
+
+        response = self.client.patch(
+            self.stock_url,
+            {"stock": 5},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_customers_cannot_access_inventory_settings(self):
+        self.authenticate_as_customer()
+
+        response = self.client.get(self.settings_url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_customers_cannot_update_inventory_settings(self):
+        self.authenticate_as_customer()
+
+        response = self.client.patch(
+            self.settings_url,
+            {"low_stock_threshold": 8},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_customers_cannot_access_low_stock_report(self):
+        self.authenticate_as_customer()
+
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_users_cannot_access_low_stock_report(self):
+        response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 401)

@@ -1,4 +1,4 @@
-from django.db.models import Prefetch
+from django.db.models import Prefetch, F, Q
 from django.shortcuts import get_object_or_404
 
 from django_filters.rest_framework import DjangoFilterBackend
@@ -13,8 +13,8 @@ from rest_framework.views import APIView
 from apps.users.permissions import IsAdminUser
 from apps.common.pagination import StandardResultsSetPagination
 
-from .models import Product, Category, ProductImage
-from .serializers import ProductSerializer, CategorySerializer
+from .models import Product, Category, ProductImage, ProductSettings, ProductVariant
+from .serializers import ProductSerializer, CategorySerializer, ProductSettingsSerializer, ProductVariantSerializer, InventoryStockAdjustmentSerializer
 from .services import ProductService, CategoryService
 
 
@@ -239,4 +239,78 @@ class ProductDetailView(APIView):
         return Response(
             ProductSerializer(product).data,
             status=status.HTTP_200_OK,
+        )
+
+class ProductSettingsView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        settings = ProductSettings.get_solo()
+
+        return Response(
+            ProductSettingsSerializer(settings).data
+        )
+
+    def patch(self, request):
+        settings = ProductSettings.get_solo()
+
+        serializer = ProductSettingsSerializer(
+            settings,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(serializer.data)
+
+class InventoryStockAdjustmentView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def patch(self, request, pk):
+        variant = get_object_or_404(ProductVariant, pk=pk)
+
+        serializer = InventoryStockAdjustmentSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        variant = ProductService.adjust_stock(
+            variant,
+            serializer.validated_data["stock"],
+        )
+
+        return Response(
+            ProductVariantSerializer(variant).data,
+            status=status.HTTP_200_OK,
+        )
+
+class LowStockVariantsView(ListAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = ProductVariantSerializer
+    pagination_class = StandardResultsSetPagination
+
+    def get_queryset(self):
+        global_threshold = (
+            ProductSettings.get_solo().low_stock_threshold
+        )
+
+        return (
+            ProductVariant.objects
+            .filter(stock__gt=0)
+            .filter(
+                Q(
+                    low_stock_threshold__isnull=True,
+                    stock__lte=global_threshold,
+                )
+                | Q(
+                    low_stock_threshold__isnull=False,
+                    stock__lte=F("low_stock_threshold"),
+                )
+            )
+            .select_related(
+                "product",
+                "product__category",
+            )
+            .order_by("stock", "product__name", "name")
         )

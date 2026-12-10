@@ -5,6 +5,7 @@ from .models import (
     Product,
     ProductImage,
     ProductVariant,
+    ProductSettings,
 )
 
 
@@ -75,6 +76,10 @@ class ProductImageSerializer(serializers.ModelSerializer):
 class ProductVariantSerializer(serializers.ModelSerializer):
     is_low_stock = serializers.BooleanField(read_only=True)
 
+    effective_low_stock_threshold = serializers.IntegerField(
+        read_only=True,
+    )
+
     class Meta:
         model = ProductVariant
         fields = [
@@ -84,6 +89,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "price",
             "stock",
             "low_stock_threshold",
+            "effective_low_stock_threshold",
             "is_available",
             "is_low_stock",
         ]
@@ -236,3 +242,11 @@ class ProductSerializer(serializers.ModelSerializer):
         ).data
 
         return data
+
+class ProductSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProductSettings
+        fields = ["low_stock_threshold"]
+
+class InventoryStockAdjustmentSerializer(serializers.Serializer):
+    stock = serializers.IntegerField(min_value=0)
