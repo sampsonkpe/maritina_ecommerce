@@ -3,34 +3,32 @@ from decimal import Decimal
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase, override_settings
 
+from rest_framework.exceptions import ValidationError
+
 from .models import Category, Product, ProductImage, ProductVariant
+from .services import ProductService, CategoryService
 
 
 class CategoryModelTests(TestCase):
+
     def test_category_defaults(self):
-        category = Category.objects.create(
-            name="Beverages",
-        )
+        category = Category.objects.create(name="Beverages")
 
         self.assertTrue(category.is_active)
         self.assertFalse(category.is_archived)
 
     def test_category_can_be_archived(self):
-        category = Category.objects.create(
-            name="Beverages",
-        )
+        category = Category.objects.create(name="Beverages")
 
         category.is_archived = True
         category.save()
-
         category.refresh_from_db()
 
         self.assertTrue(category.is_archived)
+        self.assertFalse(category.is_active)
 
     def test_category_deletion_is_protected_when_products_exist(self):
-        category = Category.objects.create(
-            name="Beverages",
-        )
+        category = Category.objects.create(name="Beverages")
 
         Product.objects.create(
             category=category,
@@ -42,10 +40,9 @@ class CategoryModelTests(TestCase):
 
 
 class ProductModelTests(TestCase):
+
     def setUp(self):
-        self.category = Category.objects.create(
-            name="Food",
-        )
+        self.category = Category.objects.create(name="Food")
 
     def test_product_defaults(self):
         product = Product.objects.create(
@@ -64,7 +61,6 @@ class ProductModelTests(TestCase):
 
         product.is_active = False
         product.save()
-
         product.refresh_from_db()
 
         self.assertFalse(product.is_active)
@@ -78,17 +74,16 @@ class ProductModelTests(TestCase):
 
         product.is_archived = True
         product.save()
-
         product.refresh_from_db()
 
         self.assertTrue(product.is_archived)
+        self.assertFalse(product.is_active)
 
 
 class ProductImageModelTests(TestCase):
+
     def setUp(self):
-        category = Category.objects.create(
-            name="Food",
-        )
+        category = Category.objects.create(name="Food")
 
         self.product = Product.objects.create(
             category=category,
@@ -133,7 +128,6 @@ class ProductImageModelTests(TestCase):
 
         image.is_archived = True
         image.save()
-
         image.refresh_from_db()
 
         self.assertTrue(image.is_archived)
@@ -153,7 +147,6 @@ class ProductImageModelTests(TestCase):
         )
 
         first_image.refresh_from_db()
-
         first_image.is_archived = True
         first_image.save()
 
@@ -165,10 +158,9 @@ class ProductImageModelTests(TestCase):
 
 
 class ProductVariantModelTests(TestCase):
+
     def setUp(self):
-        category = Category.objects.create(
-            name="Food",
-        )
+        category = Category.objects.create(name="Food")
 
         product = Product.objects.create(
             category=category,
@@ -188,7 +180,6 @@ class ProductVariantModelTests(TestCase):
     def test_variant_becomes_unavailable_when_stock_is_zero(self):
         self.variant.stock = 0
         self.variant.save()
-
         self.variant.refresh_from_db()
 
         self.assertFalse(self.variant.is_available)
@@ -199,7 +190,6 @@ class ProductVariantModelTests(TestCase):
 
         self.variant.stock = 5
         self.variant.save()
-
         self.variant.refresh_from_db()
 
         self.assertTrue(self.variant.is_available)
@@ -207,7 +197,6 @@ class ProductVariantModelTests(TestCase):
     def test_availability_is_updated_when_using_update_fields(self):
         self.variant.stock = 0
         self.variant.save(update_fields={"stock"})
-
         self.variant.refresh_from_db()
 
         self.assertEqual(self.variant.stock, 0)
@@ -257,3 +246,138 @@ class ProductVariantModelTests(TestCase):
 
         self.assertFalse(self.variant.is_low_stock)
         self.assertFalse(self.variant.is_available)
+
+
+class ProductServiceTests(TestCase):
+
+    def setUp(self):
+        self.category = Category.objects.create(name="Food")
+
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+
+    def test_create_product_with_active_category(self):
+        product = ProductService.create_product({
+            "category": self.category,
+            "name": "Fried Rice",
+        })
+
+        self.assertEqual(product.name, "Fried Rice")
+        self.assertEqual(product.category, self.category)
+
+    def test_create_product_without_category_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            ProductService.create_product({
+                "name": "Fried Rice",
+            })
+
+    def test_create_product_with_archived_category_is_rejected(self):
+        self.category.is_archived = True
+        self.category.save()
+
+        with self.assertRaises(ValidationError):
+            ProductService.create_product({
+                "category": self.category,
+                "name": "Fried Rice",
+            })
+
+    def test_update_product(self):
+        updated_product = ProductService.update_product(
+            self.product,
+            {"name": "Special Jollof Rice"},
+        )
+
+        self.assertEqual(updated_product.name, "Special Jollof Rice")
+
+    def test_product_can_be_archived_through_service(self):
+        updated_product = ProductService.update_product(
+            self.product,
+            {"is_archived": True},
+        )
+
+        self.assertTrue(updated_product.is_archived)
+        self.assertFalse(updated_product.is_active)
+
+    def test_archived_product_can_be_restored(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        updated_product = ProductService.update_product(
+            self.product,
+            {"is_archived": False},
+        )
+
+        self.assertFalse(updated_product.is_archived)
+        self.assertFalse(updated_product.is_active)
+
+    def test_archived_product_can_remain_in_archived_category(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        self.category.is_archived = True
+        self.category.save()
+
+        updated_product = ProductService.update_product(
+            self.product,
+            {"description": "Updated description"},
+        )
+
+        self.assertTrue(updated_product.is_archived)
+        self.assertEqual(
+            updated_product.description,
+            "Updated description",
+        )
+
+
+class CategoryServiceTests(TestCase):
+
+    def setUp(self):
+        self.category = Category.objects.create(name="Beverages")
+
+    def test_create_category(self):
+        category = CategoryService.create_category({
+            "name": "Snacks",
+        })
+
+        self.assertEqual(category.name, "Snacks")
+        self.assertTrue(category.is_active)
+        self.assertFalse(category.is_archived)
+
+    def test_update_category(self):
+        category = CategoryService.update_category(
+            self.category,
+            {"name": "Drinks"},
+        )
+
+        self.assertEqual(category.name, "Drinks")
+
+    def test_category_cannot_be_archived_with_unarchived_products(self):
+        Product.objects.create(
+            category=self.category,
+            name="Sobolo",
+        )
+
+        with self.assertRaises(ValidationError):
+            CategoryService.update_category(
+                self.category,
+                {"is_archived": True},
+            )
+
+    def test_category_can_be_archived_after_all_products_are_archived(self):
+        product = Product.objects.create(
+            category=self.category,
+            name="Sobolo",
+        )
+
+        product.is_archived = True
+        product.save()
+
+        category = CategoryService.update_category(
+            self.category,
+            {"is_archived": True},
+        )
+
+        self.assertTrue(category.is_archived)
+        self.assertFalse(category.is_active)

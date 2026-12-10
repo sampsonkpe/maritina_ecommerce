@@ -28,14 +28,51 @@ class Category(models.Model):
         verbose_name_plural = "Categories"
 
     def save(self, *args, **kwargs):
-        if self.is_archived:
-            self.is_active = False
+        previous = None
+
+        if self.pk:
+            previous = type(self).objects.filter(
+                pk=self.pk
+            ).values(
+                "is_active",
+                "is_archived",
+            ).first()
+
+        if previous:
+            archived_changed = (
+                self.is_archived != previous["is_archived"]
+            )
+
+            active_changed = (
+                self.is_active != previous["is_active"]
+            )
+
+            if archived_changed and self.is_archived:
+                self.is_active = False
+
+            elif active_changed and self.is_active:
+                self.is_archived = False
+
+            elif self.is_archived:
+                self.is_active = False
+
+            elif self.is_active:
+                self.is_archived = False
+
+        else:
+            if self.is_archived:
+                self.is_active = False
+            elif self.is_active:
+                self.is_archived = False
 
         update_fields = kwargs.get("update_fields")
 
         if update_fields is not None:
             update_fields = set(update_fields)
-            update_fields.update({"is_active", "is_archived"})
+            update_fields.update({
+                "is_active",
+                "is_archived",
+            })
             kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
@@ -77,14 +114,51 @@ class Product(models.Model):
     )
 
     def save(self, *args, **kwargs):
-        if self.is_archived:
-            self.is_active = False
+        previous = None
+
+        if self.pk:
+            previous = type(self).objects.filter(
+                pk=self.pk
+            ).values(
+                "is_active",
+                "is_archived",
+            ).first()
+
+        if previous:
+            archived_changed = (
+                self.is_archived != previous["is_archived"]
+            )
+
+            active_changed = (
+                self.is_active != previous["is_active"]
+            )
+
+            if archived_changed and self.is_archived:
+                self.is_active = False
+
+            elif active_changed and self.is_active:
+                self.is_archived = False
+
+            elif self.is_archived:
+                self.is_active = False
+
+            elif self.is_active:
+                self.is_archived = False
+
+        else:
+            if self.is_archived:
+                self.is_active = False
+            elif self.is_active:
+                self.is_archived = False
 
         update_fields = kwargs.get("update_fields")
 
         if update_fields is not None:
             update_fields = set(update_fields)
-            update_fields.update({"is_active", "is_archived"})
+            update_fields.update({
+                "is_active",
+                "is_archived",
+            })
             kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)

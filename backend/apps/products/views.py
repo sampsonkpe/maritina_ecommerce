@@ -1,59 +1,121 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
+from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
+
+from django_filters.rest_framework import DjangoFilterBackend
+
 from rest_framework import status
+from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny
-from apps.users.permissions import IsAdminUser
-from django.shortcuts import get_object_or_404
-from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework.filters import SearchFilter, OrderingFilter
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from .models import Product, Category
+from apps.users.permissions import IsAdminUser
+from apps.common.pagination import StandardResultsSetPagination
+
+from .models import Product, Category, ProductImage
 from .serializers import ProductSerializer, CategorySerializer
-from .services import ProductService
-from apps.common.pagination import (
-    StandardResultsSetPagination,
-)
+from .services import ProductService, CategoryService
+
+
+def is_admin_user(user):
+    return user.is_authenticated and user.is_staff
+
+
+def get_product_queryset(include_archived_images=False):
+    image_queryset = ProductImage.objects.all()
+
+    if not include_archived_images:
+        image_queryset = image_queryset.filter(is_archived=False)
+
+    return (
+        Product.objects
+        .select_related("category")
+        .prefetch_related(
+            "variants",
+            Prefetch("images", queryset=image_queryset),
+        )
+    )
 
 
 class CategoryListCreateView(APIView):
+
     def get_permissions(self):
         if self.request.method == "GET":
             return [AllowAny()]
-    
+
         return [IsAdminUser()]
 
     def get(self, request):
         categories = Category.objects.all()
-        serializer = CategorySerializer(categories, many=True)
-        return Response(serializer.data)
 
-    def post(self, request):
-        serializer = CategorySerializer(
-            data=request.data,
-        )
-
-        serializer.is_valid(
-            raise_exception=True,
-        )
-
-        serializer.save()
+        if not is_admin_user(request.user):
+            categories = categories.filter(
+                is_active=True,
+                is_archived=False,
+            )
 
         return Response(
-            serializer.data,
+            CategorySerializer(categories, many=True).data
+        )
+
+    def post(self, request):
+        serializer = CategorySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        category = CategoryService.create_category(
+            serializer.validated_data
+        )
+
+        return Response(
+            CategorySerializer(category).data,
             status=status.HTTP_201_CREATED,
+        )
+
+
+class CategoryDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get_object(self, pk):
+        return get_object_or_404(Category, pk=pk)
+
+    def get(self, request, pk):
+        category = self.get_object(pk)
+
+        return Response(
+            CategorySerializer(category).data
+        )
+
+    def put(self, request, pk):
+        return self.update(request, pk, partial=False)
+
+    def patch(self, request, pk):
+        return self.update(request, pk, partial=True)
+
+    def update(self, request, pk, partial):
+        category = self.get_object(pk)
+
+        serializer = CategorySerializer(
+            category,
+            data=request.data,
+            partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        category = CategoryService.update_category(
+            category,
+            serializer.validated_data,
+        )
+
+        return Response(
+            CategorySerializer(category).data
         )
 
 
 class ProductListView(ListAPIView):
     permission_classes = [AllowAny]
     serializer_class = ProductSerializer
-
-    queryset = (
-        Product.objects
-        .select_related("category")
-        .prefetch_related("variants")
-    )
+    pagination_class = StandardResultsSetPagination
 
     filter_backends = [
         DjangoFilterBackend,
@@ -61,25 +123,49 @@ class ProductListView(ListAPIView):
         OrderingFilter,
     ]
 
-    filterset_fields = ["category"]
-    search_fields = ["name", "description"]
-    ordering_fields = ["created_at"]
+    filterset_fields = [
+        "category",
+        "is_active",
+        "is_archived",
+    ]
+
+    search_fields = [
+        "name",
+        "description",
+    ]
+
+    ordering_fields = [
+        "created_at",
+        "name",
+    ]
+
+    def get_queryset(self):
+        queryset = get_product_queryset(
+            include_archived_images=is_admin_user(
+                self.request.user
+            )
+        )
+
+        if not is_admin_user(self.request.user):
+            queryset = queryset.filter(
+                is_active=True,
+                is_archived=False,
+                category__is_active=True,
+                category__is_archived=False,
+            )
+
+        return queryset
 
 
 class ProductCreateView(APIView):
     permission_classes = [IsAdminUser]
 
     def post(self, request):
-        serializer = ProductSerializer(
-            data=request.data,
-        )
-
-        serializer.is_valid(
-            raise_exception=True,
-        )
+        serializer = ProductSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
         product = ProductService.create_product(
-            serializer.validated_data,
+            serializer.validated_data
         )
 
         return Response(
@@ -89,16 +175,66 @@ class ProductCreateView(APIView):
 
 
 class ProductDetailView(APIView):
-    permission_classes = [AllowAny]
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [AllowAny()]
+
+        return [IsAdminUser()]
+
+    def get_queryset(self):
+        queryset = get_product_queryset(
+            include_archived_images=is_admin_user(
+                self.request.user
+            )
+        )
+
+        if not is_admin_user(self.request.user):
+            queryset = queryset.filter(
+                is_active=True,
+                is_archived=False,
+                category__is_active=True,
+                category__is_archived=False,
+            )
+
+        return queryset
+
+    def get_object(self, pk):
+        return get_object_or_404(
+            self.get_queryset(),
+            pk=pk,
+        )
 
     def get(self, request, pk):
-        product = get_object_or_404(
-            Product.objects
-            .select_related("category")
-            .prefetch_related("variants"),
-            id=pk,
-        )
+        product = self.get_object(pk)
+
         return Response(
             ProductSerializer(product).data,
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
+        )
+
+    def put(self, request, pk):
+        return self.update(request, pk, partial=False)
+
+    def patch(self, request, pk):
+        return self.update(request, pk, partial=True)
+
+    def update(self, request, pk, partial):
+        product = self.get_object(pk)
+
+        serializer = ProductSerializer(
+            product,
+            data=request.data,
+            partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        product = ProductService.update_product(
+            product,
+            serializer.validated_data,
+        )
+
+        return Response(
+            ProductSerializer(product).data,
+            status=status.HTTP_200_OK,
         )
