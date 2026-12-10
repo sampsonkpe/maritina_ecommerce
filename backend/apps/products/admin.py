@@ -28,11 +28,21 @@ class CategoryAdmin(admin.ModelAdmin):
 
     list_display = [
         "name",
+        "is_active",
+        "is_archived",
+    ]
+
+    list_filter = [
+        "is_active",
+        "is_archived",
     ]
 
     search_fields = [
         "name",
     ]
+
+    class Media:
+        js = ("products/admin/product_lifecycle.js",)
 
     def save_model(self, request, obj, form, change):
         uploaded_file = form.cleaned_data.get("image_upload")
@@ -86,6 +96,7 @@ class ProductImageInline(admin.TabularInline):
     fields = [
         "image",
         "is_primary",
+        "is_archived",
         "display_order",
     ]
 
@@ -99,11 +110,15 @@ class ProductAdmin(admin.ModelAdmin):
     list_display = [
         "name",
         "category",
+        "is_active",
+        "is_archived",
         "created_at",
     ]
 
     list_filter = [
         "category",
+        "is_active",
+        "is_archived",
     ]
 
     search_fields = [
@@ -115,6 +130,9 @@ class ProductAdmin(admin.ModelAdmin):
         ProductVariantInline,
         ProductImageInline,
     ]
+
+    class Media:
+        js = ("products/admin/product_lifecycle.js",)
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +146,7 @@ class ProductVariantAdmin(admin.ModelAdmin):
         "name",
         "price",
         "stock",
+        "low_stock_threshold",
         "is_available",
     ]
 
@@ -153,12 +172,14 @@ class ProductImageAdmin(admin.ModelAdmin):
     list_display = [
         "product",
         "is_primary",
+        "is_archived",
         "display_order",
         "created_at",
     ]
 
     list_filter = [
         "is_primary",
+        "is_archived",
         "product",
     ]
 
@@ -199,10 +220,11 @@ class ProductImageAdmin(admin.ModelAdmin):
                 "Please upload an image."
             )
 
-        if obj.is_primary:
+        if obj.is_primary and not obj.is_archived:
             ProductImage.objects.filter(
                 product=obj.product,
                 is_primary=True,
+                is_archived=False,
             ).exclude(
                 pk=obj.pk,
             ).update(

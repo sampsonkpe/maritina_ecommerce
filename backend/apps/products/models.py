@@ -27,6 +27,19 @@ class Category(models.Model):
     class Meta:
         verbose_name_plural = "Categories"
 
+    def save(self, *args, **kwargs):
+        if self.is_archived:
+            self.is_active = False
+
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            update_fields.update({"is_active", "is_archived"})
+            kwargs["update_fields"] = update_fields
+
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.name
 
@@ -62,6 +75,19 @@ class Product(models.Model):
     created_at = models.DateTimeField(
         auto_now_add=True,
     )
+
+    def save(self, *args, **kwargs):
+        if self.is_archived:
+            self.is_active = False
+
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            update_fields.update({"is_active", "is_archived"})
+            kwargs["update_fields"] = update_fields
+
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -121,6 +147,16 @@ class ProductImage(models.Model):
             ).update(
                 is_primary=False,
             )
+
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is not None:
+            update_fields = set(update_fields)
+
+            if self.is_archived:
+                update_fields.add("is_primary")
+
+            kwargs["update_fields"] = update_fields
 
         super().save(*args, **kwargs)
 
