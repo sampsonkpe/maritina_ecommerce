@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -6,12 +7,21 @@ class Category(models.Model):
 
     description = models.TextField(
         blank=True,
-        null=True
+        null=True,
     )
 
     image = models.URLField(
         blank=True,
-        null=True
+        null=True,
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+    )
+
+    is_archived = models.BooleanField(
+        default=False,
+        db_index=True,
     )
 
     class Meta:
@@ -22,27 +32,35 @@ class Category(models.Model):
 
 
 class Product(models.Model):
-
     category = models.ForeignKey(
         Category,
-        on_delete=models.CASCADE,
-        related_name="products"
+        on_delete=models.PROTECT,
+        related_name="products",
     )
 
     name = models.CharField(max_length=255)
 
     description = models.TextField(
         blank=True,
-        null=True
+        null=True,
     )
 
     image = models.URLField(
         blank=True,
-        null=True
+        null=True,
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+    )
+
+    is_archived = models.BooleanField(
+        default=False,
+        db_index=True,
     )
 
     created_at = models.DateTimeField(
-        auto_now_add=True
+        auto_now_add=True,
     )
 
     def __str__(self):
@@ -53,21 +71,26 @@ class ProductImage(models.Model):
     product = models.ForeignKey(
         Product,
         on_delete=models.CASCADE,
-        related_name="images"
+        related_name="images",
     )
 
     image = models.URLField()
 
     is_primary = models.BooleanField(
-        default=False
+        default=False,
+    )
+
+    is_archived = models.BooleanField(
+        default=False,
+        db_index=True,
     )
 
     display_order = models.PositiveIntegerField(
-        default=0
+        default=0,
     )
 
     created_at = models.DateTimeField(
-        auto_now_add=True
+        auto_now_add=True,
     )
 
     class Meta:
@@ -76,16 +99,23 @@ class ProductImage(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["product"],
-                condition=models.Q(is_primary=True),
+                condition=models.Q(
+                    is_primary=True,
+                    is_archived=False,
+                ),
                 name="unique_primary_image_per_product",
             ),
         ]
 
     def save(self, *args, **kwargs):
+        if self.is_archived:
+            self.is_primary = False
+
         if self.is_primary:
             ProductImage.objects.filter(
                 product=self.product,
                 is_primary=True,
+                is_archived=False,
             ).exclude(
                 pk=self.pk,
             ).update(
@@ -99,33 +129,73 @@ class ProductImage(models.Model):
 
 
 class ProductVariant(models.Model):
+    DEFAULT_LOW_STOCK_THRESHOLD = 5
 
     product = models.ForeignKey(
         Product,
         on_delete=models.CASCADE,
-        related_name="variants"
+        related_name="variants",
     )
 
     name = models.CharField(max_length=100)
 
     price = models.DecimalField(
         max_digits=10,
-        decimal_places=2
+        decimal_places=2,
     )
 
     stock = models.PositiveIntegerField(
-        default=0
+        default=0,
+    )
+
+    # Null means use the global threshold.
+    low_stock_threshold = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Leave blank to use the global low-stock threshold."
+        ),
     )
 
     is_available = models.BooleanField(
-        default=True
+        default=True,
     )
 
     class Meta:
         verbose_name_plural = "Product Variants"
 
+    @property
+    def effective_low_stock_threshold(self):
+        return (
+            self.low_stock_threshold
+            if self.low_stock_threshold is not None
+            else getattr(
+                settings,
+                "PRODUCT_LOW_STOCK_THRESHOLD",
+                self.DEFAULT_LOW_STOCK_THRESHOLD,
+            )
+        )
+
+    @property
+    def is_low_stock(self):
+        return (
+            self.stock > 0
+            and self.stock <= self.effective_low_stock_threshold
+        )
+
     def save(self, *args, **kwargs):
         self.is_available = self.stock > 0
+
+        update_fields = kwargs.get("update_fields")
+
+        if update_fields is not None:
+            update_fields = set(update_fields)
+
+            if "stock" in update_fields:
+                update_fields.add("is_available")
+
+            kwargs["update_fields"] = update_fields
+
         super().save(*args, **kwargs)
 
     def __str__(self):
