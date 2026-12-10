@@ -87,13 +87,6 @@ class ProductService:
 
     @staticmethod
     def update_variants(product, variants_data):
-        """
-        Update existing variants or add new ones.
-
-        Existing variants omitted from the request remain unchanged.
-        Variant IDs must belong to the product being updated.
-        """
-
         submitted_ids = [
             item["id"]
             for item in variants_data
@@ -102,7 +95,9 @@ class ProductService:
 
         if len(submitted_ids) != len(set(submitted_ids)):
             raise ValidationError({
-                "variants": "A variant ID cannot be submitted more than once."
+                "variants": (
+                    "A variant ID cannot be submitted more than once."
+                )
             })
 
         existing_variants = {
@@ -126,9 +121,12 @@ class ProductService:
             if variant is None:
                 raise ValidationError({
                     "variants": (
-                        f"Variant {variant_id} does not belong to this product."
+                        f"Variant {variant_id} does not belong "
+                        "to this product."
                     )
                 })
+
+            stock = variant_data.pop("stock", None)
 
             for field, value in variant_data.items():
                 setattr(variant, field, value)
@@ -136,14 +134,34 @@ class ProductService:
             if variant_data:
                 variant.save()
 
+            if stock is not None:
+                ProductService.adjust_stock(
+                    variant,
+                    stock,
+                )
+
         return product
 
     @staticmethod
     @transaction.atomic
     def adjust_stock(variant, stock):
+        from apps.checkout.services import CheckoutService
+
         variant = ProductVariant.objects.select_for_update().get(
             pk=variant.pk,
         )
+
+        reserved_quantity = CheckoutService.get_reserved_quantity(
+            variant.id
+        )
+
+        if stock < reserved_quantity:
+            raise ValidationError({
+                "stock": (
+                    f"Cannot set stock below {reserved_quantity}."
+                    "That quantity is reserved by active checkouts."
+                )
+            })
 
         variant.stock = stock
         variant.save(update_fields=["stock"])

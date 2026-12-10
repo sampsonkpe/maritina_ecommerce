@@ -42,36 +42,26 @@ class CheckoutService:
         variant_id,
         *,
         exclude_checkout_id=None,
+        exclude_user_id=None,
+        exclude_session_id=None,
     ):
-        """
-        Return the quantity currently reserved for a variant
-        by active pending checkouts.
-
-        Expired reservations and reservations belonging to an
-        excluded checkout are ignored.
-        """
-
         now = timezone.now()
-
         reservations = StockReservation.objects.filter(
             variant_id=variant_id,
             expires_at__gt=now,
-            checkout__status=(
-                CheckoutTransaction.STATUS_PENDING
-            ),
+            checkout__status=CheckoutTransaction.STATUS_PENDING,
         )
-
         if exclude_checkout_id is not None:
+            reservations = reservations.exclude(checkout_id=exclude_checkout_id)
+        if exclude_user_id is not None:
+            reservations = reservations.exclude(checkout__user_id=exclude_user_id)
+        elif exclude_session_id is not None:
             reservations = reservations.exclude(
-                checkout_id=exclude_checkout_id,
+                checkout__session_id=exclude_session_id,
+                checkout__user__isnull=True,
             )
+        return reservations.aggregate(total=Sum("quantity"))["total"] or 0
 
-        return (
-            reservations.aggregate(
-                total=Sum("quantity"),
-            )["total"]
-            or 0
-        )
 
     @staticmethod
     def create_stock_reservations(
@@ -117,24 +107,6 @@ class CheckoutService:
         address_id=None,
         guest_data=None,
     ):
-        """
-        Create a pending checkout transaction from the
-        current cart.
-
-        This does NOT:
-        - create an Order
-        - create a Payment
-        - clear the cart
-        - permanently deduct stock
-
-        It snapshots the cart and creates temporary stock
-        reservations which remain valid until the checkout
-        expires.
-
-        The cart is locked first, followed by ProductVariant
-        rows, establishing a consistent lock order with
-        checkout finalisation.
-        """
 
         # -------------------------------------------------
         # Validate checkout type
@@ -241,7 +213,10 @@ class CheckoutService:
             for variant in (
                 ProductVariant.objects
                 .select_for_update()
-                .select_related("product")
+                .select_related(
+                    "product",
+                    "product__category",
+                )
                 .filter(
                     id__in=unique_variant_ids,
                 )
@@ -258,14 +233,23 @@ class CheckoutService:
             )
 
         # -------------------------------------------------
-        # Validate product availability
+        # Validate product availability and lifecycle
         # -------------------------------------------------
 
         for variant in locked_variants.values():
 
-            if not variant.is_available:
+            product = variant.product
+            category = product.category
+
+            if (
+                not variant.is_available
+                or not product.is_active
+                or product.is_archived
+                or not category.is_active
+                or category.is_archived
+            ):
                 raise ValueError(
-                    f"{variant.product.name} "
+                    f"{product.name} "
                     f"({variant.name}) is no longer available."
                 )
 

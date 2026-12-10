@@ -73,12 +73,21 @@ class ProductImageSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class ProductVariantSerializer(serializers.ModelSerializer):
-    is_low_stock = serializers.BooleanField(read_only=True)
 
+class ProductVariantSerializer(serializers.ModelSerializer):
     effective_low_stock_threshold = serializers.IntegerField(
         read_only=True,
     )
+
+    reserved_stock = serializers.IntegerField(
+        read_only=True,
+    )
+
+    available_stock = serializers.IntegerField(
+        read_only=True,
+    )
+
+    is_low_stock = serializers.SerializerMethodField()
 
     class Meta:
         model = ProductVariant
@@ -91,10 +100,24 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "low_stock_threshold",
             "effective_low_stock_threshold",
             "is_available",
+            "reserved_stock",
+            "available_stock",
             "is_low_stock",
         ]
         read_only_fields = fields
 
+    def get_is_low_stock(self, obj):
+        available_stock = getattr(
+            obj,
+            "available_stock",
+            obj.stock,
+        )
+        threshold = obj.effective_low_stock_threshold
+
+        return (
+            available_stock > 0
+            and available_stock <= threshold
+        )
 
 class ProductVariantInputSerializer(serializers.ModelSerializer):
     """

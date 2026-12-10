@@ -1,4 +1,6 @@
-from django.db.models import Prefetch, F, Q
+from django.db.models import Prefetch, F, Q, IntegerField, OuterRef, Subquery, Sum, Value
+from django.db.models.functions import Coalesce, Greatest
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
 
 from django_filters.rest_framework import DjangoFilterBackend
@@ -12,6 +14,7 @@ from rest_framework.views import APIView
 
 from apps.users.permissions import IsAdminUser
 from apps.common.pagination import StandardResultsSetPagination
+from apps.checkout.models import CheckoutTransaction, StockReservation
 
 from .models import Product, Category, ProductImage, ProductSettings, ProductVariant
 from .serializers import ProductSerializer, CategorySerializer, ProductSettingsSerializer, ProductVariantSerializer, InventoryStockAdjustmentSerializer
@@ -291,26 +294,49 @@ class LowStockVariantsView(ListAPIView):
     pagination_class = StandardResultsSetPagination
 
     def get_queryset(self):
-        global_threshold = (
-            ProductSettings.get_solo().low_stock_threshold
+        global_threshold = ProductSettings.get_solo().low_stock_threshold
+        now = timezone.now()
+
+        reserved_quantity = (
+            StockReservation.objects
+            .filter(
+                variant_id=OuterRef("pk"),
+                expires_at__gt=now,
+                checkout__status=CheckoutTransaction.STATUS_PENDING,
+            )
+            .values("variant_id")
+            .annotate(total=Sum("quantity"))
+            .values("total")
         )
 
         return (
             ProductVariant.objects
-            .filter(stock__gt=0)
+            .annotate(
+                reserved_stock=Coalesce(
+                    Subquery(
+                        reserved_quantity,
+                        output_field=IntegerField(),
+                    ),
+                    Value(0),
+                )
+            )
+            .annotate(
+                available_stock=Greatest(
+                    F("stock") - F("reserved_stock"),
+                    Value(0),
+                )
+            )
+            .filter(available_stock__gt=0)
             .filter(
                 Q(
                     low_stock_threshold__isnull=True,
-                    stock__lte=global_threshold,
+                    available_stock__lte=global_threshold,
                 )
                 | Q(
                     low_stock_threshold__isnull=False,
-                    stock__lte=F("low_stock_threshold"),
+                    available_stock__lte=F("low_stock_threshold"),
                 )
             )
-            .select_related(
-                "product",
-                "product__category",
-            )
-            .order_by("stock", "product__name", "name")
+            .select_related("product", "product__category")
+            .order_by("available_stock", "product__name", "name")
         )
