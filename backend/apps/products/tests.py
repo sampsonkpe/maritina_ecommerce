@@ -1,13 +1,25 @@
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from rest_framework.exceptions import ValidationError
+from rest_framework.test import APITestCase
 
-from .models import Category, Product, ProductImage, ProductVariant
+from .models import (
+    Category,
+    Product,
+    ProductImage,
+    ProductVariant,
+)
 from .services import ProductService, CategoryService
 
+
+# ---------------------------------------------------------------------
+# CATEGORY MODEL TESTS
+# ---------------------------------------------------------------------
 
 class CategoryModelTests(TestCase):
 
@@ -38,6 +50,10 @@ class CategoryModelTests(TestCase):
         with self.assertRaises(ProtectedError):
             category.delete()
 
+
+# ---------------------------------------------------------------------
+# PRODUCT MODEL TESTS
+# ---------------------------------------------------------------------
 
 class ProductModelTests(TestCase):
 
@@ -79,6 +95,10 @@ class ProductModelTests(TestCase):
         self.assertTrue(product.is_archived)
         self.assertFalse(product.is_active)
 
+
+# ---------------------------------------------------------------------
+# PRODUCT IMAGE MODEL TESTS
+# ---------------------------------------------------------------------
 
 class ProductImageModelTests(TestCase):
 
@@ -156,6 +176,10 @@ class ProductImageModelTests(TestCase):
         self.assertFalse(first_image.is_primary)
         self.assertTrue(second_image.is_primary)
 
+
+# ---------------------------------------------------------------------
+# PRODUCT VARIANT MODEL TESTS
+# ---------------------------------------------------------------------
 
 class ProductVariantModelTests(TestCase):
 
@@ -248,6 +272,10 @@ class ProductVariantModelTests(TestCase):
         self.assertFalse(self.variant.is_available)
 
 
+# ---------------------------------------------------------------------
+# PRODUCT SERVICE TESTS
+# ---------------------------------------------------------------------
+
 class ProductServiceTests(TestCase):
 
     def setUp(self):
@@ -258,19 +286,68 @@ class ProductServiceTests(TestCase):
             name="Jollof Rice",
         )
 
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            name="Regular",
+            price=Decimal("25.00"),
+            stock=10,
+        )
+
     def test_create_product_with_active_category(self):
         product = ProductService.create_product({
             "category": self.category,
             "name": "Fried Rice",
+            "variants": [
+                {
+                    "name": "Regular",
+                    "price": Decimal("30.00"),
+                    "stock": 10,
+                },
+            ],
         })
 
         self.assertEqual(product.name, "Fried Rice")
         self.assertEqual(product.category, self.category)
+        self.assertEqual(product.variants.count(), 1)
+
+    def test_create_product_with_multiple_variants(self):
+        product = ProductService.create_product({
+            "category": self.category,
+            "name": "Fried Rice",
+            "variants": [
+                {
+                    "name": "Regular",
+                    "price": Decimal("30.00"),
+                    "stock": 10,
+                },
+                {
+                    "name": "Large",
+                    "price": Decimal("45.00"),
+                    "stock": 5,
+                },
+            ],
+        })
+
+        self.assertEqual(product.variants.count(), 2)
+
+    def test_create_product_without_variants_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            ProductService.create_product({
+                "category": self.category,
+                "name": "Fried Rice",
+            })
 
     def test_create_product_without_category_is_rejected(self):
         with self.assertRaises(ValidationError):
             ProductService.create_product({
                 "name": "Fried Rice",
+                "variants": [
+                    {
+                        "name": "Regular",
+                        "price": Decimal("30.00"),
+                        "stock": 10,
+                    },
+                ],
             })
 
     def test_create_product_with_archived_category_is_rejected(self):
@@ -281,6 +358,13 @@ class ProductServiceTests(TestCase):
             ProductService.create_product({
                 "category": self.category,
                 "name": "Fried Rice",
+                "variants": [
+                    {
+                        "name": "Regular",
+                        "price": Decimal("30.00"),
+                        "stock": 10,
+                    },
+                ],
             })
 
     def test_update_product(self):
@@ -330,6 +414,119 @@ class ProductServiceTests(TestCase):
             "Updated description",
         )
 
+    def test_update_product_can_add_variant(self):
+        updated_product = ProductService.update_product(
+            self.product,
+            {
+                "variants": [
+                    {
+                        "name": "Large",
+                        "price": Decimal("40.00"),
+                        "stock": 8,
+                    },
+                ],
+            },
+        )
+
+        self.assertEqual(updated_product.variants.count(), 2)
+
+    def test_update_product_can_update_existing_variant(self):
+        ProductService.update_product(
+            self.product,
+            {
+                "variants": [
+                    {
+                        "id": self.variant.id,
+                        "price": Decimal("30.00"),
+                        "stock": 5,
+                    },
+                ],
+            },
+        )
+
+        self.variant.refresh_from_db()
+
+        self.assertEqual(self.variant.price, Decimal("30.00"))
+        self.assertEqual(self.variant.stock, 5)
+
+    def test_update_product_preserves_omitted_variants(self):
+        ProductVariant.objects.create(
+            product=self.product,
+            name="Large",
+            price=Decimal("40.00"),
+            stock=5,
+        )
+
+        ProductService.update_product(
+            self.product,
+            {
+                "variants": [
+                    {
+                        "id": self.variant.id,
+                        "stock": 8,
+                    },
+                ],
+            },
+        )
+
+        self.assertEqual(self.product.variants.count(), 2)
+
+    def test_update_product_rejects_variant_from_another_product(self):
+        other_product = Product.objects.create(
+            category=self.category,
+            name="Other Product",
+        )
+
+        other_variant = ProductVariant.objects.create(
+            product=other_product,
+            name="Regular",
+            price=Decimal("20.00"),
+            stock=10,
+        )
+
+        with self.assertRaises(ValidationError):
+            ProductService.update_product(
+                self.product,
+                {
+                    "variants": [
+                        {
+                            "id": other_variant.id,
+                            "stock": 5,
+                        },
+                    ],
+                },
+            )
+
+    def test_update_product_rejects_duplicate_variant_ids(self):
+        with self.assertRaises(ValidationError):
+            ProductService.update_product(
+                self.product,
+                {
+                    "variants": [
+                        {
+                            "id": self.variant.id,
+                            "stock": 5,
+                        },
+                        {
+                            "id": self.variant.id,
+                            "stock": 8,
+                        },
+                    ],
+                },
+            )
+
+    def test_update_product_with_empty_variants_preserves_existing_variants(self):
+        ProductService.update_product(
+            self.product,
+            {"variants": []},
+        )
+
+        self.assertEqual(self.product.variants.count(), 1)
+
+
+# ---------------------------------------------------------------------
+# CATEGORY SERVICE TESTS
+# ---------------------------------------------------------------------
 
 class CategoryServiceTests(TestCase):
 
@@ -381,3 +578,531 @@ class CategoryServiceTests(TestCase):
 
         self.assertTrue(category.is_archived)
         self.assertFalse(category.is_active)
+
+
+# ---------------------------------------------------------------------
+# PRODUCT API TESTS
+# ---------------------------------------------------------------------
+
+class ProductAPITests(APITestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.admin = User.objects.create_user(
+            email="admin@example.com",
+            password="TestPassword123!",
+            full_name="Test Administrator",
+            role="ADMIN",
+            is_staff=True,
+        )
+
+        self.customer = User.objects.create_user(
+            email="customer@example.com",
+            password="TestPassword123!",
+            full_name="Test Customer",
+        )
+
+        self.category = Category.objects.create(name="Food")
+
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            name="Regular",
+            price=Decimal("25.00"),
+            stock=10,
+        )
+
+        self.product_list_url = reverse("product-list")
+        self.product_create_url = reverse("product-create")
+        self.category_list_url = reverse("category-list")
+
+    def authenticate_as_admin(self):
+        self.client.force_authenticate(user=self.admin)
+
+    def authenticate_as_customer(self):
+        self.client.force_authenticate(user=self.customer)
+
+    def get_product_names(self, response):
+        products = response.data.get("results", response.data)
+
+        return [product["name"] for product in products]
+
+    # Public product access
+
+    def test_public_users_can_view_active_products(self):
+        response = self.client.get(self.product_list_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "Jollof Rice",
+            self.get_product_names(response),
+        )
+
+    def test_public_users_cannot_view_inactive_products(self):
+        self.product.is_active = False
+        self.product.save()
+
+        response = self.client.get(self.product_list_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            "Jollof Rice",
+            self.get_product_names(response),
+        )
+
+    def test_public_users_cannot_view_archived_products(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        response = self.client.get(self.product_list_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            "Jollof Rice",
+            self.get_product_names(response),
+        )
+
+    def test_public_users_cannot_retrieve_archived_product_detail(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        response = self.client.get(
+            reverse("product-detail", kwargs={"pk": self.product.pk})
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_public_users_cannot_retrieve_inactive_product_detail(self):
+        self.product.is_active = False
+        self.product.save()
+
+        response = self.client.get(
+            reverse("product-detail", kwargs={"pk": self.product.pk})
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    # Admin product access
+
+    def test_admin_can_view_archived_products(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.product_list_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "Jollof Rice",
+            self.get_product_names(response),
+        )
+
+    def test_admin_can_retrieve_archived_product_detail(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        self.authenticate_as_admin()
+
+        response = self.client.get(
+            reverse("product-detail", kwargs={"pk": self.product.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["name"], "Jollof Rice")
+
+    def test_admin_can_create_product(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.product_create_url,
+            {
+                "category": self.category.pk,
+                "name": "Fried Rice",
+                "description": "Freshly prepared fried rice.",
+                "variants": [
+                    {
+                        "name": "Regular",
+                        "price": "25.00",
+                        "stock": 10,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["name"], "Fried Rice")
+        self.assertEqual(len(response.data["variants"]), 1)
+
+        self.assertTrue(
+            Product.objects.filter(name="Fried Rice").exists()
+        )
+
+    def test_admin_cannot_create_product_without_variants(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.product_create_url,
+            {
+                "category": self.category.pk,
+                "name": "Fried Rice",
+                "description": "Freshly prepared fried rice.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("variants", response.data)
+
+    def test_admin_can_create_product_with_multiple_variants(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.product_create_url,
+            {
+                "category": self.category.pk,
+                "name": "Waakye",
+                "description": "Freshly prepared waakye.",
+                "variants": [
+                    {
+                        "name": "Regular",
+                        "price": "25.00",
+                        "stock": 10,
+                    },
+                    {
+                        "name": "Large",
+                        "price": "40.00",
+                        "stock": 5,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.data["variants"]), 2)
+
+    def test_admin_can_update_product(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {"name": "Special Jollof Rice"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.product.refresh_from_db()
+
+        self.assertEqual(self.product.name, "Special Jollof Rice")
+
+    # Variant management API
+
+    def test_admin_can_add_variant_to_existing_product(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {
+                "variants": [
+                    {
+                        "name": "Large",
+                        "price": "40.00",
+                        "stock": 8,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["variants"]), 2)
+
+    def test_admin_can_update_existing_variant(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {
+                "variants": [
+                    {
+                        "id": self.variant.id,
+                        "price": "30.00",
+                        "stock": 3,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.variant.refresh_from_db()
+
+        self.assertEqual(self.variant.price, Decimal("30.00"))
+        self.assertEqual(self.variant.stock, 3)
+        self.assertTrue(self.variant.is_available)
+        self.assertTrue(self.variant.is_low_stock)
+
+    def test_admin_cannot_update_variant_belonging_to_another_product(self):
+        self.authenticate_as_admin()
+
+        other_product = Product.objects.create(
+            category=self.category,
+            name="Other Product",
+        )
+
+        other_variant = ProductVariant.objects.create(
+            product=other_product,
+            name="Regular",
+            price=Decimal("20.00"),
+            stock=10,
+        )
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {
+                "variants": [
+                    {
+                        "id": other_variant.id,
+                        "stock": 5,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_admin_can_update_product_without_submitting_variants(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {"name": "Updated Product Name"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["variants"]), 1)
+
+    def test_admin_can_update_variant_stock_to_zero(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {
+                "variants": [
+                    {
+                        "id": self.variant.id,
+                        "stock": 0,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.variant.refresh_from_db()
+
+        self.assertEqual(self.variant.stock, 0)
+        self.assertFalse(self.variant.is_available)
+
+    def test_admin_can_update_variant_low_stock_threshold(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {
+                "variants": [
+                    {
+                        "id": self.variant.id,
+                        "low_stock_threshold": 15,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.variant.refresh_from_db()
+
+        self.assertEqual(self.variant.low_stock_threshold, 15)
+
+    def test_admin_cannot_submit_duplicate_variant_ids(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {
+                "variants": [
+                    {
+                        "id": self.variant.id,
+                        "stock": 5,
+                    },
+                    {
+                        "id": self.variant.id,
+                        "stock": 8,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    # Category access
+
+    def test_public_users_can_only_view_active_categories(self):
+        archived_category = Category.objects.create(
+            name="Archived Category",
+            is_archived=True,
+        )
+
+        inactive_category = Category.objects.create(
+            name="Inactive Category",
+            is_active=False,
+        )
+
+        response = self.client.get(self.category_list_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        category_ids = [category["id"] for category in response.data]
+
+        self.assertIn(self.category.pk, category_ids)
+        self.assertNotIn(archived_category.pk, category_ids)
+        self.assertNotIn(inactive_category.pk, category_ids)
+
+    def test_admin_can_view_all_categories(self):
+        archived_category = Category.objects.create(
+            name="Archived Category",
+            is_archived=True,
+        )
+
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.category_list_url)
+
+        self.assertEqual(response.status_code, 200)
+
+        category_ids = [category["id"] for category in response.data]
+
+        self.assertIn(self.category.pk, category_ids)
+        self.assertIn(archived_category.pk, category_ids)
+
+    def test_admin_can_create_category(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.category_list_url,
+            {"name": "Beverages"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            Category.objects.filter(name="Beverages").exists()
+        )
+
+    def test_category_cannot_be_archived_while_unarchived_products_exist(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("category-detail", kwargs={"pk": self.category.pk}),
+            {"is_archived": True},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+        self.category.refresh_from_db()
+
+        self.assertFalse(self.category.is_archived)
+
+    def test_category_can_be_archived_after_products_are_archived(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse("category-detail", kwargs={"pk": self.category.pk}),
+            {"is_archived": True},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.category.refresh_from_db()
+
+        self.assertTrue(self.category.is_archived)
+        self.assertFalse(self.category.is_active)
+
+    # Permission checks
+
+    def test_anonymous_users_cannot_create_products(self):
+        response = self.client.post(
+            self.product_create_url,
+            {
+                "category": self.category.pk,
+                "name": "Fried Rice",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_customers_cannot_create_products(self):
+        self.authenticate_as_customer()
+
+        response = self.client.post(
+            self.product_create_url,
+            {
+                "category": self.category.pk,
+                "name": "Fried Rice",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_customers_cannot_update_products(self):
+        self.authenticate_as_customer()
+
+        response = self.client.patch(
+            reverse("product-detail", kwargs={"pk": self.product.pk}),
+            {"name": "Unauthorised Update"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_customers_cannot_create_categories(self):
+        self.authenticate_as_customer()
+
+        response = self.client.post(
+            self.category_list_url,
+            {"name": "Snacks"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_customers_cannot_access_category_detail(self):
+        self.authenticate_as_customer()
+
+        response = self.client.get(
+            reverse("category-detail", kwargs={"pk": self.category.pk})
+        )
+
+        self.assertEqual(response.status_code, 403)

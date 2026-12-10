@@ -19,30 +19,23 @@ class CategorySerializer(serializers.ModelSerializer):
             "is_active",
             "is_archived",
         ]
-        read_only_fields = [
-            "id",
-        ]
+        read_only_fields = ["id"]
 
     def validate(self, attrs):
         is_active = attrs.get(
             "is_active",
             self.instance.is_active if self.instance else True,
         )
-
         is_archived = attrs.get(
             "is_archived",
             self.instance.is_archived if self.instance else False,
         )
 
-        # Archiving takes precedence if both are requested.
         if is_archived:
             attrs["is_active"] = False
-
         elif is_active:
             attrs["is_archived"] = False
 
-        # A category cannot be archived while it still has
-        # products that have not been archived.
         final_is_archived = attrs.get(
             "is_archived",
             self.instance.is_archived if self.instance else False,
@@ -76,21 +69,11 @@ class ProductImageSerializer(serializers.ModelSerializer):
             "display_order",
             "created_at",
         ]
-        read_only_fields = [
-            "id",
-            "product",
-            "image",
-            "is_primary",
-            "is_archived",
-            "display_order",
-            "created_at",
-        ]
+        read_only_fields = fields
 
 
 class ProductVariantSerializer(serializers.ModelSerializer):
-    is_low_stock = serializers.BooleanField(
-        read_only=True,
-    )
+    is_low_stock = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = ProductVariant
@@ -104,12 +87,56 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "is_available",
             "is_low_stock",
         ]
-        read_only_fields = [
+        read_only_fields = fields
+
+
+class ProductVariantInputSerializer(serializers.ModelSerializer):
+    """
+    Input serializer for adding or updating product variants.
+
+    Existing variants are identified by ID.
+    New variants must include name, price and stock.
+    """
+
+    id = serializers.IntegerField(required=False)
+
+    class Meta:
+        model = ProductVariant
+        fields = [
             "id",
-            "product",
-            "is_available",
-            "is_low_stock",
+            "name",
+            "price",
+            "stock",
+            "low_stock_threshold",
         ]
+        extra_kwargs = {
+            "name": {"required": False},
+            "price": {"required": False},
+            "stock": {"required": False},
+            "low_stock_threshold": {
+                "required": False,
+                "allow_null": True,
+            },
+        }
+
+    def validate(self, attrs):
+        variant_id = attrs.get("id")
+
+        if variant_id is None:
+            required_fields = ["name", "price", "stock"]
+            missing_fields = [
+                field
+                for field in required_fields
+                if field not in attrs
+            ]
+
+            if missing_fields:
+                raise serializers.ValidationError({
+                    field: "This field is required when creating a variant."
+                    for field in missing_fields
+                })
+
+        return attrs
 
 
 class ProductSerializer(serializers.ModelSerializer):
@@ -118,9 +145,11 @@ class ProductSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    variants = ProductVariantSerializer(
+    # Writable input. The service handles variant creation and updates.
+    variants = ProductVariantInputSerializer(
         many=True,
-        read_only=True,
+        required=False,
+        write_only=True,
     )
 
     class Meta:
@@ -141,7 +170,6 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "created_at",
             "images",
-            "variants",
         ]
 
     def validate(self, attrs):
@@ -149,20 +177,16 @@ class ProductSerializer(serializers.ModelSerializer):
             "is_active",
             self.instance.is_active if self.instance else True,
         )
-
         is_archived = attrs.get(
             "is_archived",
             self.instance.is_archived if self.instance else False,
         )
 
-        # Archiving takes precedence if both are requested.
         if is_archived:
             attrs["is_active"] = False
-
         elif is_active:
             attrs["is_archived"] = False
 
-        # Resolve the category and final lifecycle state.
         category = attrs.get(
             "category",
             self.instance.category if self.instance else None,
@@ -173,7 +197,6 @@ class ProductSerializer(serializers.ModelSerializer):
             self.instance.is_archived if self.instance else False,
         )
 
-        # An unarchived product must belong to an active category.
         if category and not final_is_archived:
             if category.is_archived or not category.is_active:
                 raise serializers.ValidationError({
@@ -182,4 +205,34 @@ class ProductSerializer(serializers.ModelSerializer):
                     )
                 })
 
+        variants_provided = "variants" in attrs
+        variants = attrs.get("variants", [])
+
+        if not self.instance and not variants:
+            raise serializers.ValidationError({
+                "variants": (
+                    "A product must have at least one variant."
+                )
+            })
+
+        if self.instance:
+            existing_variants = self.instance.variants.exists()
+
+            if not existing_variants and not variants_provided:
+                raise serializers.ValidationError({
+                    "variants": (
+                        "Add at least one variant to this product."
+                    )
+                })
+
         return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+
+        data["variants"] = ProductVariantSerializer(
+            instance.variants.all(),
+            many=True,
+        ).data
+
+        return data

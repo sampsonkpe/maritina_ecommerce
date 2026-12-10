@@ -117,6 +117,8 @@ class ProductListView(ListAPIView):
     serializer_class = ProductSerializer
     pagination_class = StandardResultsSetPagination
 
+    ordering = ["-created_at", "-id"]
+
     filter_backends = [
         DjangoFilterBackend,
         SearchFilter,

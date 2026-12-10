@@ -1,7 +1,7 @@
 from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
-from .models import Category, Product
+from .models import Category, Product, ProductVariant
 
 
 class ProductService:
@@ -23,21 +23,37 @@ class ProductService:
     @staticmethod
     @transaction.atomic
     def create_product(validated_data):
+        variants_data = validated_data.pop("variants", [])
+
         category = validated_data.get("category")
         is_archived = validated_data.get("is_archived", False)
 
         ProductService.validate_category(category, is_archived)
 
-        return Product.objects.create(**validated_data)
+        if not variants_data:
+            raise ValidationError({
+                "variants": "A product must have at least one variant."
+            })
+
+        product = Product.objects.create(**validated_data)
+
+        for variant_data in variants_data:
+            ProductVariant.objects.create(
+                product=product,
+                **variant_data,
+            )
+
+        return product
 
     @staticmethod
     @transaction.atomic
     def update_product(product, validated_data):
+        variants_data = validated_data.pop("variants", None)
+
         category = validated_data.get(
             "category",
             product.category,
         )
-
         is_archived = validated_data.get(
             "is_archived",
             product.is_archived,
@@ -49,6 +65,76 @@ class ProductService:
             setattr(product, field, value)
 
         product.save()
+
+        if variants_data is not None:
+            ProductService.update_variants(
+                product,
+                variants_data,
+            )
+
+        if not product.variants.exists():
+            raise ValidationError({
+                "variants": (
+                    "A product must have at least one variant."
+                )
+            })
+
+        # Invalidate prefetched relationships after modifying variants.
+        if hasattr(product, "_prefetched_objects_cache"):
+            product._prefetched_objects_cache.clear()
+
+        return product
+
+    @staticmethod
+    def update_variants(product, variants_data):
+        """
+        Update existing variants or add new ones.
+
+        Existing variants omitted from the request remain unchanged.
+        Variant IDs must belong to the product being updated.
+        """
+
+        submitted_ids = [
+            item["id"]
+            for item in variants_data
+            if "id" in item
+        ]
+
+        if len(submitted_ids) != len(set(submitted_ids)):
+            raise ValidationError({
+                "variants": "A variant ID cannot be submitted more than once."
+            })
+
+        existing_variants = {
+            variant.id: variant
+            for variant in product.variants.select_for_update()
+        }
+
+        for variant_data in variants_data:
+            variant_data = variant_data.copy()
+            variant_id = variant_data.pop("id", None)
+
+            if variant_id is None:
+                ProductVariant.objects.create(
+                    product=product,
+                    **variant_data,
+                )
+                continue
+
+            variant = existing_variants.get(variant_id)
+
+            if variant is None:
+                raise ValidationError({
+                    "variants": (
+                        f"Variant {variant_id} does not belong to this product."
+                    )
+                })
+
+            for field, value in variant_data.items():
+                setattr(variant, field, value)
+
+            if variant_data:
+                variant.save()
 
         return product
 
