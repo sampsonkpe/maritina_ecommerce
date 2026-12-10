@@ -308,6 +308,66 @@ class ProductVariant(models.Model):
         return f"{self.product.name} - {self.name}"
 
 
+class InventoryAlert(models.Model):
+    class AlertType(models.TextChoices):
+        LOW_STOCK = "LOW_STOCK", "Low Stock"
+        OUT_OF_STOCK = "OUT_OF_STOCK", "Out of Stock"
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        ACKNOWLEDGED = "ACKNOWLEDGED", "Acknowledged"
+        RESOLVED = "RESOLVED", "Resolved"
+
+    variant = models.ForeignKey(
+        ProductVariant,
+        on_delete=models.CASCADE,
+        related_name="inventory_alerts",
+    )
+
+    alert_type = models.CharField(
+        max_length=20,
+        choices=AlertType.choices,
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.OPEN,
+        db_index=True,
+    )
+
+    stock_at_creation = models.PositiveIntegerField()
+    threshold_at_creation = models.PositiveIntegerField()
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    acknowledged_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["variant", "alert_type"],
+                condition=models.Q(
+                    status__in=["OPEN", "ACKNOWLEDGED"],
+                ),
+                name="unique_active_inventory_alert",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.get_alert_type_display()} - "
+            f"{self.variant}"
+        )
+
+
 class ProductSettings(models.Model):
     low_stock_threshold = models.PositiveIntegerField(
         default=5,

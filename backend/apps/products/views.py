@@ -16,9 +16,9 @@ from apps.users.permissions import IsAdminUser
 from apps.common.pagination import StandardResultsSetPagination
 from apps.checkout.models import CheckoutTransaction, StockReservation
 
-from .models import Product, Category, ProductImage, ProductSettings, ProductVariant
-from .serializers import ProductSerializer, CategorySerializer, ProductSettingsSerializer, ProductVariantSerializer, InventoryStockAdjustmentSerializer
-from .services import ProductService, CategoryService
+from .models import Product, Category, ProductImage, ProductSettings, ProductVariant, InventoryAlert
+from .serializers import ProductSerializer, CategorySerializer, ProductSettingsSerializer, ProductVariantSerializer, InventoryStockAdjustmentSerializer, InventoryAlertSerializer
+from .services import ProductService, CategoryService, InventoryAlertService
 
 
 def is_admin_user(user):
@@ -256,6 +256,7 @@ class ProductSettingsView(APIView):
 
     def patch(self, request):
         settings = ProductSettings.get_solo()
+        previous_threshold = settings.low_stock_threshold
 
         serializer = ProductSettingsSerializer(
             settings,
@@ -263,9 +264,17 @@ class ProductSettingsView(APIView):
             partial=True,
         )
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        settings = serializer.save()
 
-        return Response(serializer.data)
+        if settings.low_stock_threshold != previous_threshold:
+            variants = ProductVariant.objects.all().iterator()
+
+            for variant in variants:
+                InventoryAlertService.sync_variant_alerts(variant)
+
+        return Response(
+            ProductSettingsSerializer(settings).data,
+        )
 
 class InventoryStockAdjustmentView(APIView):
     permission_classes = [IsAdminUser]
@@ -339,4 +348,55 @@ class LowStockVariantsView(ListAPIView):
             )
             .select_related("product", "product__category")
             .order_by("available_stock", "product__name", "name")
+        )
+
+
+class InventoryAlertListView(ListAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = InventoryAlertSerializer
+    pagination_class = StandardResultsSetPagination
+
+    def get_queryset(self):
+        queryset = InventoryAlert.objects.select_related(
+            "variant",
+            "variant__product",
+        )
+
+        alert_status = self.request.query_params.get("status")
+        alert_type = self.request.query_params.get("type")
+
+        if alert_status:
+            queryset = queryset.filter(status=alert_status.upper())
+
+        if alert_type:
+            queryset = queryset.filter(alert_type=alert_type.upper())
+
+        return queryset.order_by("-created_at")
+
+
+class InventoryAlertAcknowledgeView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        alert = get_object_or_404(InventoryAlert, pk=pk)
+
+        alert = InventoryAlertService.acknowledge_alert(alert)
+
+        return Response(
+            InventoryAlertSerializer(alert).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class InventoryAlertResolveView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        alert = get_object_or_404(InventoryAlert, pk=pk)
+
+        alert = InventoryAlertService.resolve_alert(alert)
+
+        return Response(
+            InventoryAlertSerializer(alert).data,
+            status=status.HTTP_200_OK,
         )

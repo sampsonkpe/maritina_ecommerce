@@ -9,6 +9,9 @@ from .views import (
     ProductSettingsView,
     InventoryStockAdjustmentView,
     LowStockVariantsView,
+    InventoryAlertListView,
+    InventoryAlertAcknowledgeView,
+    InventoryAlertResolveView,
 )
 
 
@@ -36,5 +39,20 @@ urlpatterns = [
         "inventory/variants/<int:pk>/stock/",
         InventoryStockAdjustmentView.as_view(),
         name="inventory-stock-adjustment",
+    ),
+        path(
+        "inventory/alerts/",
+        InventoryAlertListView.as_view(),
+        name="inventory-alert-list",
+    ),
+    path(
+        "inventory/alerts/<int:pk>/acknowledge/",
+        InventoryAlertAcknowledgeView.as_view(),
+        name="inventory-alert-acknowledge",
+    ),
+    path(
+        "inventory/alerts/<int:pk>/resolve/",
+        InventoryAlertResolveView.as_view(),
+        name="inventory-alert-resolve",
     ),
 ]

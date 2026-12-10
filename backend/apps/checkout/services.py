@@ -21,6 +21,7 @@ from apps.orders.models import (
 )
 from apps.payments.models import Payment
 from apps.products.models import ProductVariant
+from apps.products.services import InventoryAlertService
 
 from .models import (
     CheckoutTransaction,
@@ -790,6 +791,8 @@ class CheckoutService:
                     "stock",
                 ]
             )
+
+            InventoryAlertService.sync_variant_alerts(variant)
 
         # -------------------------------------------------
         # Create order

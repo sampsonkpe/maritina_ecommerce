@@ -1,9 +1,101 @@
 from django.db import transaction
 from rest_framework.exceptions import ValidationError
+from django.utils import timezone
 
-from .models import Category, Product, ProductVariant
+from .models import Category, Product, ProductVariant, InventoryAlert
 
 
+class InventoryAlertService:
+
+    @staticmethod
+    @transaction.atomic
+    def sync_variant_alerts(variant):
+        variant = ProductVariant.objects.select_for_update().get(
+            pk=variant.pk,
+        )
+
+        current_alert_type = None
+
+        if variant.stock == 0:
+            current_alert_type = InventoryAlert.AlertType.OUT_OF_STOCK
+
+        elif variant.stock <= variant.effective_low_stock_threshold:
+            current_alert_type = InventoryAlert.AlertType.LOW_STOCK
+
+        active_statuses = [
+            InventoryAlert.Status.OPEN,
+            InventoryAlert.Status.ACKNOWLEDGED,
+        ]
+
+        active_alerts = InventoryAlert.objects.select_for_update().filter(
+            variant=variant,
+            status__in=active_statuses,
+        )
+
+        for alert in active_alerts:
+            if alert.alert_type != current_alert_type:
+                alert.status = InventoryAlert.Status.RESOLVED
+                alert.resolved_at = timezone.now()
+                alert.save(update_fields=["status", "resolved_at"])
+
+        if current_alert_type is None:
+            return None
+
+        alert = InventoryAlert.objects.select_for_update().filter(
+            variant=variant,
+            alert_type=current_alert_type,
+            status__in=active_statuses,
+        ).first()
+
+        if alert is None:
+            alert = InventoryAlert.objects.create(
+                variant=variant,
+                alert_type=current_alert_type,
+                stock_at_creation=variant.stock,
+                threshold_at_creation=(
+                    variant.effective_low_stock_threshold
+                ),
+            )
+
+        return alert
+
+    @staticmethod
+    @transaction.atomic
+    def acknowledge_alert(alert):
+        alert = InventoryAlert.objects.select_for_update().get(
+            pk=alert.pk,
+        )
+
+        if alert.status == InventoryAlert.Status.RESOLVED:
+            raise ValidationError(
+                "A resolved alert cannot be acknowledged."
+            )
+
+        if alert.status == InventoryAlert.Status.OPEN:
+            alert.status = InventoryAlert.Status.ACKNOWLEDGED
+            alert.acknowledged_at = timezone.now()
+            alert.save(
+                update_fields=["status", "acknowledged_at"],
+            )
+
+        return alert
+
+    @staticmethod
+    @transaction.atomic
+    def resolve_alert(alert):
+        alert = InventoryAlert.objects.select_for_update().get(
+            pk=alert.pk,
+        )
+
+        if alert.status != InventoryAlert.Status.RESOLVED:
+            alert.status = InventoryAlert.Status.RESOLVED
+            alert.resolved_at = timezone.now()
+            alert.save(
+                update_fields=["status", "resolved_at"],
+            )
+
+        return alert
+    
 class ProductService:
 
     @staticmethod
@@ -38,10 +130,12 @@ class ProductService:
         product = Product.objects.create(**validated_data)
 
         for variant_data in variants_data:
-            ProductVariant.objects.create(
+            variant = ProductVariant.objects.create(
                 product=product,
                 **variant_data,
             )
+
+            InventoryAlertService.sync_variant_alerts(variant)
 
         return product
 
@@ -114,6 +208,8 @@ class ProductService:
                     product=product,
                     **variant_data,
                 )
+                InventoryAlertService.sync_variant_alerts(variant)
+
                 continue
 
             variant = existing_variants.get(variant_id)
@@ -133,6 +229,7 @@ class ProductService:
 
             if variant_data:
                 variant.save()
+                InventoryAlertService.sync_variant_alerts(variant)
 
             if stock is not None:
                 ProductService.adjust_stock(
@@ -165,6 +262,8 @@ class ProductService:
 
         variant.stock = stock
         variant.save(update_fields=["stock"])
+
+        InventoryAlertService.sync_variant_alerts(variant)
 
         return variant
 

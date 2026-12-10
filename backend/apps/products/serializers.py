@@ -6,6 +6,7 @@ from .models import (
     ProductImage,
     ProductVariant,
     ProductSettings,
+    InventoryAlert,
 )
 
 
@@ -273,3 +274,30 @@ class ProductSettingsSerializer(serializers.ModelSerializer):
 
 class InventoryStockAdjustmentSerializer(serializers.Serializer):
     stock = serializers.IntegerField(min_value=0)
+
+class InventoryAlertSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(
+        source="variant.product.name",
+        read_only=True,
+    )
+    variant_name = serializers.CharField(
+        source="variant.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = InventoryAlert
+        fields = [
+            "id",
+            "product_name",
+            "variant",
+            "variant_name",
+            "alert_type",
+            "status",
+            "stock_at_creation",
+            "threshold_at_creation",
+            "created_at",
+            "acknowledged_at",
+            "resolved_at",
+        ]
+        read_only_fields = fields
