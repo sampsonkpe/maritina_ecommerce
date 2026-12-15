@@ -82,9 +82,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     )
 
     reserved_stock = serializers.SerializerMethodField()
-
     available_stock = serializers.SerializerMethodField()
-
     is_low_stock = serializers.SerializerMethodField()
 
     class Meta:
@@ -116,7 +114,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
 
         from apps.checkout.services import CheckoutService
 
-        return CheckoutService.get_reserved_quantity(obj)
+        return CheckoutService.get_reserved_quantity(obj.pk)
 
     def get_available_stock(self, obj):
         calculated_available_stock = getattr(
@@ -350,7 +348,8 @@ class ProductImageReorderSerializer(serializers.Serializer):
             image_id = item.get("id")
             display_order = item.get("display_order")
 
-            if not isinstance(image_id, int) or image_id <= 0:
+            # bool is a subclass of int in Python, so reject it explicitly.
+            if isinstance(image_id, bool) or not isinstance(image_id, int) or image_id <= 0:
                 raise serializers.ValidationError(
                     "Every image must have a valid ID."
                 )
@@ -360,7 +359,11 @@ class ProductImageReorderSerializer(serializers.Serializer):
                     "An image cannot appear more than once."
                 )
 
-            if not isinstance(display_order, int) or display_order < 0:
+            if (
+                isinstance(display_order, bool)
+                or not isinstance(display_order, int)
+                or display_order < 0
+            ):
                 raise serializers.ValidationError(
                     "Display order must be a non-negative integer."
                 )

@@ -1,4 +1,10 @@
 from decimal import Decimal
+from unittest.mock import patch
+
+from io import BytesIO
+from PIL import Image
+
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from django.contrib.auth import get_user_model
 from django.db.models.deletion import ProtectedError
@@ -14,6 +20,9 @@ from .models import (
     ProductImage,
     ProductVariant,
     ProductSettings,
+    InventoryAlert,
+    AvailabilitySubscription,
+    ProductEnquiry,
 )
 from .services import ProductService, CategoryService
 
@@ -1381,5 +1390,713 @@ class InventoryAPITests(APITestCase):
 
     def test_anonymous_users_cannot_access_low_stock_report(self):
         response = self.client.get(self.low_stock_url)
+
+        self.assertEqual(response.status_code, 401)
+
+# ---------------------------------------------------------------------
+# PRODUCT IMAGE API TESTS
+# ---------------------------------------------------------------------
+
+class ProductImageAPITests(APITestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.admin = User.objects.create_user(
+            email="image-admin@example.com",
+            password="TestPassword123!",
+            full_name="Image Administrator",
+            role="ADMIN",
+            is_staff=True,
+        )
+
+        self.customer = User.objects.create_user(
+            email="image-customer@example.com",
+            password="TestPassword123!",
+            full_name="Image Customer",
+        )
+
+        self.category = Category.objects.create(name="Food")
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+
+        self.first_image = ProductImage.objects.create(
+            product=self.product,
+            image="https://example.com/image-1.jpg",
+            is_primary=True,
+            display_order=0,
+        )
+        self.second_image = ProductImage.objects.create(
+            product=self.product,
+            image="https://example.com/image-2.jpg",
+            display_order=1,
+        )
+
+        self.upload_url = reverse(
+            "product-image-upload",
+            kwargs={"product_pk": self.product.pk},
+        )
+        self.reorder_url = reverse(
+            "product-image-reorder",
+            kwargs={"product_pk": self.product.pk},
+        )
+
+    def authenticate_as_admin(self):
+        self.client.force_authenticate(user=self.admin)
+
+    def authenticate_as_customer(self):
+        self.client.force_authenticate(user=self.customer)
+
+    def image_url(self, image, action):
+        return reverse(
+            f"product-image-{action}",
+            kwargs={
+                "product_pk": self.product.pk,
+                "image_pk": image.pk,
+            },
+        )
+
+    def test_admin_can_upload_product_image(self):
+        self.authenticate_as_admin()
+
+        image_buffer = BytesIO()
+        Image.new("RGB", (1, 1), color="white").save(
+            image_buffer,
+            format="PNG",
+        )
+        image_buffer.seek(0)
+
+        upload = SimpleUploadedFile(
+            "product.png",
+            image_buffer.getvalue(),
+            content_type="image/png",
+        )
+
+        with patch(
+            "apps.products.services.configure_cloudinary"
+        ), patch(
+            "apps.products.services.uploader.upload",
+            return_value={
+                "secure_url": "https://res.cloudinary.com/test/product.png"
+            },
+        ):
+            response = self.client.post(
+                self.upload_url,
+                {
+                    "image": upload,
+                    "display_order": 2,
+                },
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(
+            ProductImage.objects.filter(
+                product=self.product,
+                image="https://res.cloudinary.com/test/product.png",
+            ).exists()
+        )
+
+    def test_customer_cannot_upload_product_image(self):
+        self.authenticate_as_customer()
+
+        response = self.client.post(
+            self.upload_url,
+            {},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_user_cannot_upload_product_image(self):
+        response = self.client.post(
+            self.upload_url,
+            {},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_admin_can_change_primary_image(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.image_url(self.second_image, "primary")
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.first_image.refresh_from_db()
+        self.second_image.refresh_from_db()
+
+        self.assertFalse(self.first_image.is_primary)
+        self.assertTrue(self.second_image.is_primary)
+
+    def test_archiving_primary_image_selects_replacement(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.image_url(self.first_image, "archive")
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.first_image.refresh_from_db()
+        self.second_image.refresh_from_db()
+
+        self.assertTrue(self.first_image.is_archived)
+        self.assertFalse(self.first_image.is_primary)
+        self.assertTrue(self.second_image.is_primary)
+
+    def test_admin_can_restore_archived_image(self):
+        self.first_image.is_archived = True
+        self.first_image.is_primary = False
+        self.first_image.save()
+
+        self.authenticate_as_admin()
+
+        response = self.client.post(
+            self.image_url(self.first_image, "restore")
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.first_image.refresh_from_db()
+        self.assertFalse(self.first_image.is_archived)
+
+    def test_admin_can_reorder_product_images(self):
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.reorder_url,
+            {
+                "images": [
+                    {
+                        "id": self.second_image.pk,
+                        "display_order": 0,
+                    },
+                    {
+                        "id": self.first_image.pk,
+                        "display_order": 1,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.first_image.refresh_from_db()
+        self.second_image.refresh_from_db()
+
+        self.assertEqual(self.second_image.display_order, 0)
+        self.assertEqual(self.first_image.display_order, 1)
+
+    def test_reorder_rejects_image_from_another_product(self):
+        other_product = Product.objects.create(
+            category=self.category,
+            name="Fried Rice",
+        )
+        other_image = ProductImage.objects.create(
+            product=other_product,
+            image="https://example.com/other-image.jpg",
+        )
+
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            self.reorder_url,
+            {
+                "images": [
+                    {
+                        "id": other_image.pk,
+                        "display_order": 0,
+                    },
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+# ---------------------------------------------------------------------
+# AVAILABILITY SUBSCRIPTION API TESTS
+# ---------------------------------------------------------------------
+
+class AvailabilitySubscriptionAPITests(APITestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.admin = User.objects.create_user(
+            email="subscription-admin@example.com",
+            password="TestPassword123!",
+            full_name="Subscription Administrator",
+            role="ADMIN",
+            is_staff=True,
+        )
+
+        self.customer = User.objects.create_user(
+            email="subscription-customer@example.com",
+            password="TestPassword123!",
+            full_name="Subscription Customer",
+        )
+
+        self.category = Category.objects.create(name="Food")
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            name="Regular",
+            price=Decimal("25.00"),
+            stock=0,
+        )
+
+        self.list_url = reverse("availability-subscription-list-create")
+
+    def authenticate_as_admin(self):
+        self.client.force_authenticate(user=self.admin)
+
+    def authenticate_as_customer(self):
+        self.client.force_authenticate(user=self.customer)
+
+    def test_guest_can_subscribe_to_out_of_stock_variant(self):
+        response = self.client.post(
+            self.list_url,
+            {
+                "variant": self.variant.pk,
+                "name": "Guest Customer",
+                "email": "guest@example.com",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            AvailabilitySubscription.objects.filter(
+                variant=self.variant,
+                email="guest@example.com",
+                status=AvailabilitySubscription.Status.ACTIVE,
+            ).exists()
+        )
+
+    def test_subscription_rejects_variant_that_is_in_stock(self):
+        self.variant.stock = 5
+        self.variant.save()
+
+        response = self.client.post(
+            self.list_url,
+            {
+                "variant": self.variant.pk,
+                "email": "customer@example.com",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_subscription_normalises_email_and_prevents_active_duplicates(self):
+        first_response = self.client.post(
+            self.list_url,
+            {
+                "variant": self.variant.pk,
+                "email": " CUSTOMER@EXAMPLE.COM ",
+            },
+            format="json",
+        )
+        second_response = self.client.post(
+            self.list_url,
+            {
+                "variant": self.variant.pk,
+                "email": "customer@example.com",
+            },
+            format="json",
+        )
+
+        self.assertEqual(first_response.status_code, 201)
+        self.assertEqual(second_response.status_code, 201)
+        self.assertEqual(
+            AvailabilitySubscription.objects.filter(
+                variant=self.variant,
+                email="customer@example.com",
+                status=AvailabilitySubscription.Status.ACTIVE,
+            ).count(),
+            1,
+        )
+
+    def test_subscription_rejects_archived_product(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        response = self.client.post(
+            self.list_url,
+            {
+                "variant": self.variant.pk,
+                "email": "customer@example.com",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_admin_can_list_availability_subscriptions(self):
+        AvailabilitySubscription.objects.create(
+            variant=self.variant,
+            email="customer@example.com",
+        )
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_customer_cannot_list_availability_subscriptions(self):
+        self.authenticate_as_customer()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_can_update_subscription_status(self):
+        subscription = AvailabilitySubscription.objects.create(
+            variant=self.variant,
+            email="customer@example.com",
+        )
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse(
+                "availability-subscription-detail",
+                kwargs={"pk": subscription.pk},
+            ),
+            {"status": AvailabilitySubscription.Status.CANCELLED},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        subscription.refresh_from_db()
+        self.assertEqual(
+            subscription.status,
+            AvailabilitySubscription.Status.CANCELLED,
+        )
+
+    def test_customer_cannot_update_subscription_status(self):
+        subscription = AvailabilitySubscription.objects.create(
+            variant=self.variant,
+            email="customer@example.com",
+        )
+        self.authenticate_as_customer()
+
+        response = self.client.patch(
+            reverse(
+                "availability-subscription-detail",
+                kwargs={"pk": subscription.pk},
+            ),
+            {"status": AvailabilitySubscription.Status.CANCELLED},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+# ---------------------------------------------------------------------
+# PRODUCT ENQUIRY API TESTS
+# ---------------------------------------------------------------------
+
+class ProductEnquiryAPITests(APITestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.admin = User.objects.create_user(
+            email="enquiry-admin@example.com",
+            password="TestPassword123!",
+            full_name="Enquiry Administrator",
+            role="ADMIN",
+            is_staff=True,
+        )
+
+        self.customer = User.objects.create_user(
+            email="enquiry-customer@example.com",
+            password="TestPassword123!",
+            full_name="Enquiry Customer",
+        )
+
+        self.category = Category.objects.create(name="Food")
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            name="Regular",
+            price=Decimal("25.00"),
+            stock=0,
+        )
+
+        self.list_url = reverse("product-enquiry-list-create")
+
+    def authenticate_as_admin(self):
+        self.client.force_authenticate(user=self.admin)
+
+    def authenticate_as_customer(self):
+        self.client.force_authenticate(user=self.customer)
+
+    def enquiry_payload(self, **overrides):
+        payload = {
+            "product": self.product.pk,
+            "variant": self.variant.pk,
+            "customer_name": "Test Customer",
+            "email": "customer@example.com",
+            "phone": "+233200000000",
+            "message": "Please let me know when this is available.",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_guest_can_submit_enquiry_for_out_of_stock_product(self):
+        response = self.client.post(
+            self.list_url,
+            self.enquiry_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(
+            ProductEnquiry.objects.filter(
+                product=self.product,
+                variant=self.variant,
+                email="customer@example.com",
+            ).exists()
+        )
+
+    def test_enquiry_rejects_available_variant(self):
+        self.variant.stock = 5
+        self.variant.save()
+
+        response = self.client.post(
+            self.list_url,
+            self.enquiry_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_enquiry_rejects_variant_from_another_product(self):
+        other_product = Product.objects.create(
+            category=self.category,
+            name="Fried Rice",
+        )
+        other_variant = ProductVariant.objects.create(
+            product=other_product,
+            name="Regular",
+            price=Decimal("20.00"),
+            stock=0,
+        )
+
+        response = self.client.post(
+            self.list_url,
+            self.enquiry_payload(variant=other_variant.pk),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_enquiry_rejects_archived_product(self):
+        self.product.is_archived = True
+        self.product.save()
+
+        response = self.client.post(
+            self.list_url,
+            self.enquiry_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_admin_can_list_product_enquiries(self):
+        ProductEnquiry.objects.create(
+            product=self.product,
+            variant=self.variant,
+            customer_name="Test Customer",
+            email="customer@example.com",
+            phone="+233200000000",
+            message="Please let me know when this is available.",
+        )
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_customer_cannot_list_product_enquiries(self):
+        self.authenticate_as_customer()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_can_update_enquiry_admin_notes(self):
+        enquiry = ProductEnquiry.objects.create(
+            product=self.product,
+            variant=self.variant,
+            customer_name="Test Customer",
+            email="customer@example.com",
+            phone="+233200000000",
+            message="Please let me know when this is available.",
+        )
+        self.authenticate_as_admin()
+
+        response = self.client.patch(
+            reverse(
+                "product-enquiry-detail",
+                kwargs={"pk": enquiry.pk},
+            ),
+            {"admin_notes": "Customer contacted."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        enquiry.refresh_from_db()
+        self.assertEqual(enquiry.admin_notes, "Customer contacted.")
+
+    def test_customer_cannot_update_product_enquiry(self):
+        enquiry = ProductEnquiry.objects.create(
+            product=self.product,
+            variant=self.variant,
+            customer_name="Test Customer",
+            email="customer@example.com",
+            phone="+233200000000",
+            message="Please let me know when this is available.",
+        )
+        self.authenticate_as_customer()
+
+        response = self.client.patch(
+            reverse(
+                "product-enquiry-detail",
+                kwargs={"pk": enquiry.pk},
+            ),
+            {"admin_notes": "Unauthorised update."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+
+# ---------------------------------------------------------------------
+# INVENTORY ALERT API TESTS
+# ---------------------------------------------------------------------
+
+class InventoryAlertAPITests(APITestCase):
+
+    def setUp(self):
+        User = get_user_model()
+
+        self.admin = User.objects.create_user(
+            email="alert-admin@example.com",
+            password="TestPassword123!",
+            full_name="Alert Administrator",
+            role="ADMIN",
+            is_staff=True,
+        )
+
+        self.customer = User.objects.create_user(
+            email="alert-customer@example.com",
+            password="TestPassword123!",
+            full_name="Alert Customer",
+        )
+
+        self.category = Category.objects.create(name="Food")
+        self.product = Product.objects.create(
+            category=self.category,
+            name="Jollof Rice",
+        )
+        self.variant = ProductVariant.objects.create(
+            product=self.product,
+            name="Regular",
+            price=Decimal("25.00"),
+            stock=10,
+        )
+
+        self.alert = InventoryAlert.objects.create(
+            variant=self.variant,
+            alert_type=InventoryAlert.AlertType.LOW_STOCK,
+            status=InventoryAlert.Status.OPEN,
+            stock_at_creation=3,
+            threshold_at_creation=5,
+        )
+
+        self.list_url = reverse("inventory-alert-list")
+        self.acknowledge_url = reverse(
+            "inventory-alert-acknowledge",
+            kwargs={"pk": self.alert.pk},
+        )
+        self.resolve_url = reverse(
+            "inventory-alert-resolve",
+            kwargs={"pk": self.alert.pk},
+        )
+
+    def authenticate_as_admin(self):
+        self.client.force_authenticate(user=self.admin)
+
+    def authenticate_as_customer(self):
+        self.client.force_authenticate(user=self.customer)
+
+    def test_admin_can_list_inventory_alerts(self):
+        self.authenticate_as_admin()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_acknowledge_inventory_alert(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(self.acknowledge_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.alert.refresh_from_db()
+        self.assertEqual(
+            self.alert.status,
+            InventoryAlert.Status.ACKNOWLEDGED,
+        )
+        self.assertIsNotNone(self.alert.acknowledged_at)
+
+    def test_admin_can_resolve_inventory_alert(self):
+        self.authenticate_as_admin()
+
+        response = self.client.post(self.resolve_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.alert.refresh_from_db()
+        self.assertEqual(
+            self.alert.status,
+            InventoryAlert.Status.RESOLVED,
+        )
+        self.assertIsNotNone(self.alert.resolved_at)
+
+    def test_resolved_alert_cannot_be_acknowledged(self):
+        self.alert.status = InventoryAlert.Status.RESOLVED
+        self.alert.save()
+        self.authenticate_as_admin()
+
+        response = self.client.post(self.acknowledge_url)
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_customer_cannot_access_inventory_alerts(self):
+        self.authenticate_as_customer()
+
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_user_cannot_access_inventory_alerts(self):
+        response = self.client.get(self.list_url)
 
         self.assertEqual(response.status_code, 401)

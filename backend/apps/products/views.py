@@ -602,12 +602,15 @@ class AvailabilitySubscriptionListCreateView(APIView):
                 status=subscription_status.upper(),
             )
 
-        return Response(
-            AvailabilitySubscriptionSerializer(
-                subscriptions,
-                many=True,
-            ).data
+        paginator = StandardResultsSetPagination()
+        page = paginator.paginate_queryset(subscriptions, request)
+
+        serializer = AvailabilitySubscriptionSerializer(
+            page,
+            many=True,
         )
+
+        return paginator.get_paginated_response(serializer.data)
 
     def post(self, request):
         serializer = AvailabilitySubscriptionCreateSerializer(

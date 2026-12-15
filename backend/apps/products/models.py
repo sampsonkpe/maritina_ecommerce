@@ -287,7 +287,7 @@ class ProductVariant(models.Model):
     def available_stock(self):
         from apps.checkout.services import CheckoutService
 
-        reserved_stock = CheckoutService.get_reserved_quantity(self)
+        reserved_stock = CheckoutService.get_reserved_quantity(self.pk)
 
         return max(self.stock - reserved_stock, 0)
 

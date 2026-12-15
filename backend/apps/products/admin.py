@@ -1,10 +1,13 @@
 from django.contrib import admin
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 import cloudinary
 import cloudinary.uploader
 
 from maritina_ecommerce.cloudinary_config import configure_cloudinary
+
+from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from .forms import CategoryAdminForm, ProductImageAdminForm
 
@@ -17,6 +20,12 @@ from .models import (
     InventoryAlert,
     AvailabilitySubscription,
     ProductEnquiry,
+)
+
+from .services import (
+    CategoryService,
+    InventoryAlertService,
+    ProductService,
 )
 
 
@@ -46,7 +55,25 @@ class CategoryAdmin(admin.ModelAdmin):
     class Media:
         js = ("products/admin/product_lifecycle.js",)
 
+    @transaction.atomic
     def save_model(self, request, obj, form, change):
+        # Enforce the category archiving business rule.
+        if change:
+            previous = Category.objects.get(pk=obj.pk)
+
+            if obj.is_archived and not previous.is_archived:
+                try:
+                    CategoryService.update_category(
+                        previous,
+                        {"is_archived": True},
+                    )
+                except DRFValidationError as exc:
+                    raise ValidationError(exc.detail)
+
+                # Preserve the lifecycle values applied by the service.
+                obj.is_archived = previous.is_archived
+                obj.is_active = previous.is_active
+
         uploaded_file = form.cleaned_data.get("image_upload")
 
         if uploaded_file:
@@ -74,12 +101,7 @@ class CategoryAdmin(admin.ModelAdmin):
                     f"Cloudinary upload failed: {error}"
                 )
 
-        super().save_model(
-            request,
-            obj,
-            form,
-            change,
-        )
+        super().save_model(request, obj, form, change)
 
 
 # ---------------------------------------------------------------------------
@@ -88,19 +110,28 @@ class CategoryAdmin(admin.ModelAdmin):
 
 class ProductVariantInline(admin.TabularInline):
     model = ProductVariant
+
     extra = 1
+    min_num = 1
+    validate_min = True
 
+    # Stock must only be changed through the inventory adjustment service.
+    # Availability is derived automatically from stock.
+    readonly_fields = (
+        "stock",
+        "is_available",
+    )
 
-class ProductImageInline(admin.TabularInline):
-    model = ProductImage
-    extra = 1
+    fields = (
+        "name",
+        "price",
+        "stock",
+        "low_stock_threshold",
+        "is_available",
+    )
 
-    fields = [
-        "image",
-        "is_primary",
-        "is_archived",
-        "display_order",
-    ]
+    # Prevent deletion from bypassing related-record safeguards.
+    can_delete = False
 
 
 # ---------------------------------------------------------------------------
@@ -130,11 +161,46 @@ class ProductAdmin(admin.ModelAdmin):
 
     inlines = [
         ProductVariantInline,
-        ProductImageInline,
     ]
 
     class Media:
         js = ("products/admin/product_lifecycle.js",)
+
+    def save_model(self, request, obj, form, change):
+        # Prevent active, unarchived products from being assigned
+        # to inactive or archived categories.
+        try:
+            ProductService.validate_category(
+                obj.category,
+                is_archived=(
+                    obj.is_archived or not obj.is_active
+                ),
+            )
+        except DRFValidationError as exc:
+            raise ValidationError(exc.detail)
+
+        super().save_model(request, obj, form, change)
+
+    def save_formset(self, request, form, formset, change):
+        instances = formset.save(commit=False)
+
+        for obj in formset.deleted_objects:
+            obj.delete()
+
+        saved_variants = []
+
+        for instance in instances:
+            instance.save()
+
+            if isinstance(instance, ProductVariant):
+                saved_variants.append(instance)
+
+        formset.save_m2m()
+
+        # Recalculate inventory alerts after variant creation
+        # or changes to its low-stock threshold.
+        for variant in saved_variants:
+            InventoryAlertService.sync_variant_alerts(variant)
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +229,17 @@ class ProductVariantAdmin(admin.ModelAdmin):
         "product__name",
         "name",
     ]
+
+    # Stock and availability must not be edited directly.
+    readonly_fields = [
+        "stock",
+        "is_available",
+    ]
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+
+        InventoryAlertService.sync_variant_alerts(obj)
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +272,12 @@ class ProductImageAdmin(admin.ModelAdmin):
         "product",
         "display_order",
         "id",
+    ]
+
+    # Archive and restore operations must go through ProductImageService.
+    # This protects primary-image replacement and legacy-image fallback rules.
+    readonly_fields = [
+        "is_archived",
     ]
 
     def save_model(self, request, obj, form, change):
@@ -233,12 +316,7 @@ class ProductImageAdmin(admin.ModelAdmin):
                 is_primary=False,
             )
 
-        super().save_model(
-            request,
-            obj,
-            form,
-            change,
-        )
+        super().save_model(request, obj, form, change)
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +355,7 @@ class InventoryAlertAdmin(admin.ModelAdmin):
         "created_at",
         "acknowledged_at",
         "resolved_at",
+        "status",
     ]
 
     ordering = [
@@ -316,6 +395,7 @@ class AvailabilitySubscriptionAdmin(admin.ModelAdmin):
         "user",
         "name",
         "email",
+        "status",
         "created_at",
         "notified_at",
     ]
@@ -384,3 +464,28 @@ class ProductSettingsAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def save_model(self, request, obj, form, change):
+        previous_threshold = None
+
+        if change:
+            previous_threshold = (
+                ProductSettings.objects
+                .filter(pk=1)
+                .values_list(
+                    "low_stock_threshold",
+                    flat=True,
+                )
+                .first()
+            )
+
+        super().save_model(request, obj, form, change)
+
+        # Only variants inheriting the global threshold are affected.
+        if previous_threshold != obj.low_stock_threshold:
+            variants = ProductVariant.objects.filter(
+                low_stock_threshold__isnull=True,
+            )
+
+            for variant in variants.iterator():
+                InventoryAlertService.sync_variant_alerts(variant)

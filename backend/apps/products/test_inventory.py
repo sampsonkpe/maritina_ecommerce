@@ -249,7 +249,7 @@ class InventoryLowStockTests(
                 )
             )
             .annotate(
-                available_stock=Greatest(
+                calculated_available_stock=Greatest(
                     F("stock") - F("reserved_stock"),
                     Value(0),
                 )
@@ -259,7 +259,7 @@ class InventoryLowStockTests(
         variant = variants.get(pk=self.variant.pk)
 
         self.assertEqual(variant.reserved_stock, 6)
-        self.assertEqual(variant.available_stock, 4)
+        self.assertEqual(variant.calculated_available_stock, 4)
 
     def test_fully_reserved_stock_has_zero_available_stock(self):
         self.create_reservation(10)
@@ -304,7 +304,7 @@ class InventoryLowStockTests(
                 )
             )
             .annotate(
-                available_stock=Greatest(
+                calculated_available_stock=Greatest(
                     F("stock") - F("reserved_stock"),
                     Value(0),
                 )
@@ -312,7 +312,7 @@ class InventoryLowStockTests(
             .get(pk=self.variant.pk)
         )
 
-        self.assertEqual(variant.available_stock, 0)
+        self.assertEqual(variant.calculated_available_stock, 0)
 
 
 class InventoryAPITests(
