@@ -48,7 +48,7 @@ export default function HomePage() {
 
         const featuredProducts = featuredProductIds
           .map((id) =>
-            productsData.find(
+            productsData.results.find(
               (product: Product) => product.id === id
             )
           )

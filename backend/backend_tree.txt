@@ -102,6 +102,11 @@
 │   │   ├── models.py
 │   │   ├── serializers.py
 │   │   ├── services.py
+│   │   ├── static
+│   │   │   └── products
+│   │   │       └── admin
+│   │   │           └── product_lifecycle.js
+│   │   ├── test_inventory.py
 │   │   ├── tests.py
 │   │   ├── urls.py
 │   │   └── views.py
@@ -151,4 +156,4 @@
 ├── package.json
 └── requirements.txt
 
-20 directories, 132 files
+23 directories, 134 files

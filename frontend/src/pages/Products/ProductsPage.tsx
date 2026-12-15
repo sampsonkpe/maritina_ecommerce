@@ -37,7 +37,7 @@ export default function ProductsPage() {
             productService.getCategories(),
           ]);
 
-        setProducts(productsData);
+        setProducts(productsData.results);
         setCategories(categoriesData);
       } catch (error) {
         console.error(error);
