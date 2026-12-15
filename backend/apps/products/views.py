@@ -355,7 +355,9 @@ class ProductSettingsView(APIView):
         settings = serializer.save()
 
         if settings.low_stock_threshold != previous_threshold:
-            variants = ProductVariant.objects.all().iterator()
+            variants = ProductVariant.objects.filter(
+                low_stock_threshold__isnull=True,
+            ).iterator()
 
             for variant in variants:
                 InventoryAlertService.sync_variant_alerts(variant)
