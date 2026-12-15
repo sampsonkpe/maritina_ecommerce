@@ -76,19 +76,14 @@ class ProductImageSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-
 class ProductVariantSerializer(serializers.ModelSerializer):
     effective_low_stock_threshold = serializers.IntegerField(
         read_only=True,
     )
 
-    reserved_stock = serializers.IntegerField(
-        read_only=True,
-    )
+    reserved_stock = serializers.SerializerMethodField()
 
-    available_stock = serializers.IntegerField(
-        read_only=True,
-    )
+    available_stock = serializers.SerializerMethodField()
 
     is_low_stock = serializers.SerializerMethodField()
 
@@ -109,18 +104,44 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
-    def get_is_low_stock(self, obj):
-        available_stock = getattr(
+    def get_reserved_stock(self, obj):
+        reserved_stock = getattr(
             obj,
-            "available_stock",
-            obj.stock,
+            "reserved_stock",
+            None,
         )
+
+        if reserved_stock is not None:
+            return reserved_stock
+
+        from apps.checkout.services import CheckoutService
+
+        return CheckoutService.get_reserved_quantity(obj)
+
+    def get_available_stock(self, obj):
+        calculated_available_stock = getattr(
+            obj,
+            "calculated_available_stock",
+            None,
+        )
+
+        if calculated_available_stock is not None:
+            return calculated_available_stock
+
+        return max(
+            obj.stock - self.get_reserved_stock(obj),
+            0,
+        )
+
+    def get_is_low_stock(self, obj):
+        available_stock = self.get_available_stock(obj)
         threshold = obj.effective_low_stock_threshold
 
         return (
             available_stock > 0
             and available_stock <= threshold
         )
+
 
 class ProductVariantInputSerializer(serializers.ModelSerializer):
     """
@@ -269,19 +290,23 @@ class ProductSerializer(serializers.ModelSerializer):
 
         return data
 
+
 class ProductSettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductSettings
         fields = ["low_stock_threshold"]
 
+
 class InventoryStockAdjustmentSerializer(serializers.Serializer):
     stock = serializers.IntegerField(min_value=0)
+
 
 class InventoryAlertSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(
         source="variant.product.name",
         read_only=True,
     )
+
     variant_name = serializers.CharField(
         source="variant.name",
         read_only=True,
@@ -303,6 +328,7 @@ class InventoryAlertSerializer(serializers.ModelSerializer):
             "resolved_at",
         ]
         read_only_fields = fields
+
 
 class ProductImageUploadSerializer(serializers.Serializer):
     image = serializers.ImageField()
@@ -355,11 +381,13 @@ class AvailabilitySubscriptionCreateSerializer(serializers.Serializer):
             "product__category",
         )
     )
+
     name = serializers.CharField(
         required=False,
         allow_blank=True,
         max_length=255,
     )
+
     email = serializers.EmailField()
 
 
@@ -368,6 +396,7 @@ class AvailabilitySubscriptionSerializer(serializers.ModelSerializer):
         source="variant.product.name",
         read_only=True,
     )
+
     variant_name = serializers.CharField(
         source="variant.name",
         read_only=True,
@@ -407,6 +436,7 @@ class ProductEnquiryCreateSerializer(serializers.ModelSerializer):
     product = serializers.PrimaryKeyRelatedField(
         queryset=Product.objects.select_related("category")
     )
+
     variant = serializers.PrimaryKeyRelatedField(
         queryset=ProductVariant.objects.select_related("product"),
         required=False,
@@ -441,6 +471,7 @@ class ProductEnquirySerializer(serializers.ModelSerializer):
         source="product.name",
         read_only=True,
     )
+
     variant_name = serializers.CharField(
         source="variant.name",
         read_only=True,

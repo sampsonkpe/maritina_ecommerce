@@ -1,3 +1,5 @@
+import logging
+
 from django.db import transaction
 from django.conf import settings
 from django.core.mail import send_mail
@@ -13,8 +15,10 @@ from .models import (
     ProductImage,
     InventoryAlert,
     AvailabilitySubscription,
-    ProductEnquiry
+    ProductEnquiry,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class InventoryAlertService:
@@ -22,16 +26,27 @@ class InventoryAlertService:
     @staticmethod
     @transaction.atomic
     def sync_variant_alerts(variant):
+        from apps.checkout.services import CheckoutService
+
         variant = ProductVariant.objects.select_for_update().get(
             pk=variant.pk,
         )
 
+        reserved_quantity = CheckoutService.get_reserved_quantity(
+            variant.id
+        )
+
+        available_stock = max(
+            variant.stock - reserved_quantity,
+            0,
+        )
+
         current_alert_type = None
 
-        if variant.stock == 0:
+        if available_stock == 0:
             current_alert_type = InventoryAlert.AlertType.OUT_OF_STOCK
 
-        elif variant.stock <= variant.effective_low_stock_threshold:
+        elif available_stock <= variant.effective_low_stock_threshold:
             current_alert_type = InventoryAlert.AlertType.LOW_STOCK
 
         active_statuses = [
@@ -221,7 +236,6 @@ class ProductService:
             for variant in product.variants.select_for_update()
         }
 
-        # Validate every submitted ID before making changes.
         invalid_ids = [
             variant_id
             for variant_id in submitted_ids
@@ -295,7 +309,12 @@ class ProductService:
 
         InventoryAlertService.sync_variant_alerts(variant)
 
-        if variant.stock > 0:
+        available_stock = max(
+            variant.stock - reserved_quantity,
+            0,
+        )
+
+        if available_stock > 0:
             AvailabilitySubscriptionService.notify_available_subscribers(
                 variant
             )
@@ -334,6 +353,7 @@ class CategoryService:
         category.save()
 
         return category
+
 
 class ProductImageService:
 
@@ -542,6 +562,7 @@ class AvailabilitySubscriptionService:
         reserved_quantity = CheckoutService.get_reserved_quantity(
             variant.id
         )
+
         available_stock = max(
             variant.stock - reserved_quantity,
             0,
@@ -581,14 +602,27 @@ class AvailabilitySubscriptionService:
         return subscription
 
     @staticmethod
-    @transaction.atomic
     def notify_available_subscribers(variant):
+        variant_id = variant.pk
+
+        transaction.on_commit(
+            lambda: AvailabilitySubscriptionService._send_available_notifications(
+                variant_id
+            ),
+            robust=True,
+        )
+
+    @staticmethod
+    def _send_available_notifications(variant_id):
         from apps.checkout.services import CheckoutService
 
-        variant = ProductVariant.objects.select_for_update().select_related(
+        variant = ProductVariant.objects.select_related(
             "product",
             "product__category",
-        ).get(pk=variant.pk)
+        ).filter(pk=variant_id).first()
+
+        if variant is None:
+            return 0
 
         product = variant.product
         category = product.category
@@ -608,14 +642,7 @@ class AvailabilitySubscriptionService:
         if variant.stock - reserved_quantity <= 0:
             return 0
 
-        variant = ProductVariant.objects.select_for_update().select_related(
-            "product",
-        ).get(pk=variant.pk)
-
-        if variant.stock <= 0:
-            return 0
-
-        subscriptions = AvailabilitySubscription.objects.select_for_update().filter(
+        subscriptions = AvailabilitySubscription.objects.filter(
             variant=variant,
             status=AvailabilitySubscription.Status.ACTIVE,
         )
@@ -623,28 +650,44 @@ class AvailabilitySubscriptionService:
         notified_count = 0
 
         for subscription in subscriptions:
-            send_mail(
-                subject=f"{variant.product.name} is available again",
-                message=(
-                    f"Hello {subscription.name or 'there'},\n\n"
-                    f"{variant.product.name} - {variant.name} "
-                    "is available again.\n\n"
-                    "You can now visit our store to place your order."
-                ),
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[subscription.email],
-                fail_silently=False,
-            )
+            try:
+                sent_count = send_mail(
+                    subject=f"{product.name} is available again",
+                    message=(
+                        f"Hello {subscription.name or 'there'},\n\n"
+                        f"{product.name} - {variant.name} "
+                        "is available again.\n\n"
+                        "You can now visit our store to place your order."
+                    ),
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[subscription.email],
+                    fail_silently=False,
+                )
 
-            subscription.status = (
-                AvailabilitySubscription.Status.NOTIFIED
-            )
-            subscription.notified_at = timezone.now()
-            subscription.save(
-                update_fields=["status", "notified_at"],
-            )
+                if sent_count <= 0:
+                    logger.warning(
+                        "Availability notification was not sent "
+                        "to subscription %s.",
+                        subscription.pk,
+                    )
+                    continue
 
-            notified_count += 1
+                updated = AvailabilitySubscription.objects.filter(
+                    pk=subscription.pk,
+                    status=AvailabilitySubscription.Status.ACTIVE,
+                ).update(
+                    status=AvailabilitySubscription.Status.NOTIFIED,
+                    notified_at=timezone.now(),
+                )
+
+                notified_count += updated
+
+            except Exception:
+                logger.exception(
+                    "Failed to send availability notification "
+                    "for subscription %s.",
+                    subscription.pk,
+                )
 
         return notified_count
 

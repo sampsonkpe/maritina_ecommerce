@@ -17,6 +17,8 @@ class CategoryAdminForm(forms.ModelForm):
             "name",
             "description",
             "image_upload",
+            "is_active",
+            "is_archived",
         ]
 
 
@@ -34,5 +36,6 @@ class ProductImageAdminForm(forms.ModelForm):
             "product",
             "image_upload",
             "is_primary",
+            "is_archived",
             "display_order",
         ]

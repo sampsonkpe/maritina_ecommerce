@@ -12,6 +12,15 @@ from .views import (
     InventoryAlertListView,
     InventoryAlertAcknowledgeView,
     InventoryAlertResolveView,
+    ProductImageUploadView,
+    ProductImagePrimaryView,
+    ProductImageArchiveView,
+    ProductImageRestoreView,
+    ProductImageReorderView,
+    AvailabilitySubscriptionListCreateView,
+    AvailabilitySubscriptionDetailView,
+    ProductEnquiryListCreateView,
+    ProductEnquiryDetailView,
 )
 
 
@@ -25,6 +34,31 @@ urlpatterns = [
     ),
     path("create/", ProductCreateView.as_view(), name="product-create"),
     path("<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
+    path(
+        "<int:product_pk>/images/",
+        ProductImageUploadView.as_view(),
+        name="product-image-upload",
+    ),
+    path(
+        "<int:product_pk>/images/reorder/",
+        ProductImageReorderView.as_view(),
+        name="product-image-reorder",
+    ),
+    path(
+        "<int:product_pk>/images/<int:image_pk>/primary/",
+        ProductImagePrimaryView.as_view(),
+        name="product-image-primary",
+    ),
+    path(
+        "<int:product_pk>/images/<int:image_pk>/archive/",
+        ProductImageArchiveView.as_view(),
+        name="product-image-archive",
+    ),
+    path(
+        "<int:product_pk>/images/<int:image_pk>/restore/",
+        ProductImageRestoreView.as_view(),
+        name="product-image-restore",
+    ),
     path(
         "inventory/settings/",
         ProductSettingsView.as_view(),
@@ -40,7 +74,7 @@ urlpatterns = [
         InventoryStockAdjustmentView.as_view(),
         name="inventory-stock-adjustment",
     ),
-        path(
+    path(
         "inventory/alerts/",
         InventoryAlertListView.as_view(),
         name="inventory-alert-list",
@@ -54,5 +88,25 @@ urlpatterns = [
         "inventory/alerts/<int:pk>/resolve/",
         InventoryAlertResolveView.as_view(),
         name="inventory-alert-resolve",
+    ),
+    path(
+        "availability-subscriptions/",
+        AvailabilitySubscriptionListCreateView.as_view(),
+        name="availability-subscription-list-create",
+    ),
+    path(
+        "availability-subscriptions/<int:pk>/",
+        AvailabilitySubscriptionDetailView.as_view(),
+        name="availability-subscription-detail",
+    ),
+    path(
+        "enquiries/",
+        ProductEnquiryListCreateView.as_view(),
+        name="product-enquiry-list-create",
+    ),
+    path(
+        "enquiries/<int:pk>/",
+        ProductEnquiryDetailView.as_view(),
+        name="product-enquiry-detail",
     ),
 ]

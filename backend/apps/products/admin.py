@@ -4,9 +4,7 @@ from django.core.exceptions import ValidationError
 import cloudinary
 import cloudinary.uploader
 
-from maritina_ecommerce.cloudinary_config import (
-    configure_cloudinary,
-)
+from maritina_ecommerce.cloudinary_config import configure_cloudinary
 
 from .forms import CategoryAdminForm, ProductImageAdminForm
 
@@ -16,6 +14,9 @@ from .models import (
     ProductImage,
     ProductVariant,
     ProductSettings,
+    InventoryAlert,
+    AvailabilitySubscription,
+    ProductEnquiry,
 )
 
 
@@ -197,9 +198,7 @@ class ProductImageAdmin(admin.ModelAdmin):
     ]
 
     def save_model(self, request, obj, form, change):
-        uploaded_file = form.cleaned_data.get(
-            "image_upload"
-        )
+        uploaded_file = form.cleaned_data.get("image_upload")
 
         if uploaded_file:
             configure_cloudinary()
@@ -240,6 +239,139 @@ class ProductImageAdmin(admin.ModelAdmin):
             form,
             change,
         )
+
+
+# ---------------------------------------------------------------------------
+# Inventory Alerts
+# ---------------------------------------------------------------------------
+
+@admin.register(InventoryAlert)
+class InventoryAlertAdmin(admin.ModelAdmin):
+    list_display = [
+        "variant",
+        "alert_type",
+        "status",
+        "stock_at_creation",
+        "threshold_at_creation",
+        "created_at",
+        "acknowledged_at",
+        "resolved_at",
+    ]
+
+    list_filter = [
+        "alert_type",
+        "status",
+        "created_at",
+    ]
+
+    search_fields = [
+        "variant__name",
+        "variant__product__name",
+    ]
+
+    readonly_fields = [
+        "variant",
+        "alert_type",
+        "stock_at_creation",
+        "threshold_at_creation",
+        "created_at",
+        "acknowledged_at",
+        "resolved_at",
+    ]
+
+    ordering = [
+        "-created_at",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Availability Subscriptions
+# ---------------------------------------------------------------------------
+
+@admin.register(AvailabilitySubscription)
+class AvailabilitySubscriptionAdmin(admin.ModelAdmin):
+    list_display = [
+        "variant",
+        "email",
+        "name",
+        "status",
+        "created_at",
+        "notified_at",
+    ]
+
+    list_filter = [
+        "status",
+        "created_at",
+    ]
+
+    search_fields = [
+        "email",
+        "name",
+        "variant__name",
+        "variant__product__name",
+    ]
+
+    readonly_fields = [
+        "variant",
+        "user",
+        "name",
+        "email",
+        "created_at",
+        "notified_at",
+    ]
+
+    ordering = [
+        "-created_at",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Product Enquiries
+# ---------------------------------------------------------------------------
+
+@admin.register(ProductEnquiry)
+class ProductEnquiryAdmin(admin.ModelAdmin):
+    list_display = [
+        "customer_name",
+        "product",
+        "variant",
+        "email",
+        "status",
+        "created_at",
+    ]
+
+    list_filter = [
+        "status",
+        "created_at",
+    ]
+
+    search_fields = [
+        "customer_name",
+        "email",
+        "product__name",
+        "message",
+    ]
+
+    readonly_fields = [
+        "product",
+        "variant",
+        "user",
+        "customer_name",
+        "email",
+        "phone",
+        "message",
+        "created_at",
+        "updated_at",
+    ]
+
+    ordering = [
+        "-created_at",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Product Settings
+# ---------------------------------------------------------------------------
 
 @admin.register(ProductSettings)
 class ProductSettingsAdmin(admin.ModelAdmin):

@@ -284,10 +284,20 @@ class ProductVariant(models.Model):
         return ProductSettings.get_solo().low_stock_threshold
 
     @property
+    def available_stock(self):
+        from apps.checkout.services import CheckoutService
+
+        reserved_stock = CheckoutService.get_reserved_quantity(self)
+
+        return max(self.stock - reserved_stock, 0)
+
+    @property
     def is_low_stock(self):
+        available_stock = self.available_stock
+
         return (
-            self.stock > 0
-            and self.stock <= self.effective_low_stock_threshold
+            available_stock > 0
+            and available_stock <= self.effective_low_stock_threshold
         )
 
     def save(self, *args, **kwargs):

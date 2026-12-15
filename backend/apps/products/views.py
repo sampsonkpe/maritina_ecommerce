@@ -1,4 +1,13 @@
-from django.db.models import Prefetch, F, Q, IntegerField, OuterRef, Subquery, Sum, Value
+from django.db.models import (
+    Prefetch,
+    F,
+    Q,
+    IntegerField,
+    OuterRef,
+    Subquery,
+    Sum,
+    Value,
+)
 from django.db.models.functions import Coalesce, Greatest
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
@@ -9,6 +18,7 @@ from rest_framework import status
 from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,13 +26,79 @@ from apps.users.permissions import IsAdminUser
 from apps.common.pagination import StandardResultsSetPagination
 from apps.checkout.models import CheckoutTransaction, StockReservation
 
-from .models import Product, Category, ProductImage, ProductSettings, ProductVariant, InventoryAlert
-from .serializers import ProductSerializer, CategorySerializer, ProductSettingsSerializer, ProductVariantSerializer, InventoryStockAdjustmentSerializer, InventoryAlertSerializer
-from .services import ProductService, CategoryService, InventoryAlertService
+from .models import (
+    Product,
+    Category,
+    ProductImage,
+    ProductSettings,
+    ProductVariant,
+    InventoryAlert,
+    AvailabilitySubscription,
+    ProductEnquiry,
+)
+from .serializers import (
+    ProductSerializer,
+    CategorySerializer,
+    ProductImageSerializer,
+    ProductImageUploadSerializer,
+    ProductImageReorderSerializer,
+    ProductSettingsSerializer,
+    ProductVariantSerializer,
+    InventoryStockAdjustmentSerializer,
+    InventoryAlertSerializer,
+    AvailabilitySubscriptionCreateSerializer,
+    AvailabilitySubscriptionSerializer,
+    AvailabilitySubscriptionStatusSerializer,
+    ProductEnquiryCreateSerializer,
+    ProductEnquirySerializer,
+)
+from .services import (
+    ProductService,
+    CategoryService,
+    InventoryAlertService,
+    ProductImageService,
+    AvailabilitySubscriptionService,
+    ProductEnquiryService,
+)
 
 
 def is_admin_user(user):
     return user.is_authenticated and user.is_staff
+
+
+def get_variant_queryset():
+    now = timezone.now()
+
+    reserved_quantity = (
+        StockReservation.objects
+        .filter(
+            variant_id=OuterRef("pk"),
+            expires_at__gt=now,
+            checkout__status=CheckoutTransaction.STATUS_PENDING,
+        )
+        .values("variant_id")
+        .annotate(total=Sum("quantity"))
+        .values("total")
+    )
+
+    return (
+        ProductVariant.objects
+        .annotate(
+            reserved_stock=Coalesce(
+                Subquery(
+                    reserved_quantity,
+                    output_field=IntegerField(),
+                ),
+                Value(0),
+            )
+        )
+        .annotate(
+            calculated_available_stock=Greatest(
+                F("stock") - F("reserved_stock"),
+                Value(0),
+            )
+        )
+    )
 
 
 def get_product_queryset(include_archived_images=False):
@@ -35,7 +111,10 @@ def get_product_queryset(include_archived_images=False):
         Product.objects
         .select_related("category")
         .prefetch_related(
-            "variants",
+            Prefetch(
+                "variants",
+                queryset=get_variant_queryset(),
+            ),
             Prefetch("images", queryset=image_queryset),
         )
     )
@@ -173,6 +252,10 @@ class ProductCreateView(APIView):
             serializer.validated_data
         )
 
+        product = get_product_queryset(
+            include_archived_images=True
+        ).get(pk=product.pk)
+
         return Response(
             ProductSerializer(product).data,
             status=status.HTTP_201_CREATED,
@@ -239,10 +322,15 @@ class ProductDetailView(APIView):
             serializer.validated_data,
         )
 
+        product = get_product_queryset(
+            include_archived_images=True
+        ).get(pk=product.pk)
+
         return Response(
             ProductSerializer(product).data,
             status=status.HTTP_200_OK,
         )
+
 
 class ProductSettingsView(APIView):
     permission_classes = [IsAdminUser]
@@ -276,6 +364,7 @@ class ProductSettingsView(APIView):
             ProductSettingsSerializer(settings).data,
         )
 
+
 class InventoryStockAdjustmentView(APIView):
     permission_classes = [IsAdminUser]
 
@@ -292,10 +381,13 @@ class InventoryStockAdjustmentView(APIView):
             serializer.validated_data["stock"],
         )
 
+        variant = get_variant_queryset().get(pk=variant.pk)
+
         return Response(
             ProductVariantSerializer(variant).data,
             status=status.HTTP_200_OK,
         )
+
 
 class LowStockVariantsView(ListAPIView):
     permission_classes = [IsAdminUser]
@@ -304,50 +396,26 @@ class LowStockVariantsView(ListAPIView):
 
     def get_queryset(self):
         global_threshold = ProductSettings.get_solo().low_stock_threshold
-        now = timezone.now()
-
-        reserved_quantity = (
-            StockReservation.objects
-            .filter(
-                variant_id=OuterRef("pk"),
-                expires_at__gt=now,
-                checkout__status=CheckoutTransaction.STATUS_PENDING,
-            )
-            .values("variant_id")
-            .annotate(total=Sum("quantity"))
-            .values("total")
-        )
 
         return (
-            ProductVariant.objects
-            .annotate(
-                reserved_stock=Coalesce(
-                    Subquery(
-                        reserved_quantity,
-                        output_field=IntegerField(),
-                    ),
-                    Value(0),
-                )
-            )
-            .annotate(
-                available_stock=Greatest(
-                    F("stock") - F("reserved_stock"),
-                    Value(0),
-                )
-            )
-            .filter(available_stock__gt=0)
+            get_variant_queryset()
+            .filter(calculated_available_stock__gt=0)
             .filter(
                 Q(
                     low_stock_threshold__isnull=True,
-                    available_stock__lte=global_threshold,
+                    calculated_available_stock__lte=global_threshold,
                 )
                 | Q(
                     low_stock_threshold__isnull=False,
-                    available_stock__lte=F("low_stock_threshold"),
+                    calculated_available_stock__lte=F("low_stock_threshold"),
                 )
             )
             .select_related("product", "product__category")
-            .order_by("available_stock", "product__name", "name")
+            .order_by(
+                "calculated_available_stock",
+                "product__name",
+                "name",
+            )
         )
 
 
@@ -398,5 +466,269 @@ class InventoryAlertResolveView(APIView):
 
         return Response(
             InventoryAlertSerializer(alert).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProductImageUploadView(APIView):
+    permission_classes = [IsAdminUser]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, product_pk):
+        product = get_object_or_404(Product, pk=product_pk)
+
+        serializer = ProductImageUploadSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        image = ProductImageService.upload_image(
+            product=product,
+            **serializer.validated_data,
+        )
+
+        return Response(
+            ProductImageSerializer(image).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ProductImagePrimaryView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, product_pk, image_pk):
+        product = get_object_or_404(Product, pk=product_pk)
+        image = get_object_or_404(
+            ProductImage,
+            pk=image_pk,
+            product=product,
+        )
+
+        image = ProductImageService.set_primary(
+            product,
+            image,
+        )
+
+        return Response(
+            ProductImageSerializer(image).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProductImageArchiveView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, product_pk, image_pk):
+        product = get_object_or_404(Product, pk=product_pk)
+        image = get_object_or_404(
+            ProductImage,
+            pk=image_pk,
+            product=product,
+        )
+
+        image = ProductImageService.archive_image(
+            product,
+            image,
+        )
+
+        return Response(
+            ProductImageSerializer(image).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProductImageRestoreView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, product_pk, image_pk):
+        product = get_object_or_404(Product, pk=product_pk)
+        image = get_object_or_404(
+            ProductImage,
+            pk=image_pk,
+            product=product,
+        )
+
+        image = ProductImageService.restore_image(
+            product,
+            image,
+        )
+
+        return Response(
+            ProductImageSerializer(image).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProductImageReorderView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def patch(self, request, product_pk):
+        product = get_object_or_404(Product, pk=product_pk)
+
+        serializer = ProductImageReorderSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        images = ProductImageService.reorder_images(
+            product,
+            serializer.validated_data["images"],
+        )
+
+        return Response(
+            ProductImageSerializer(images, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class AvailabilitySubscriptionListCreateView(APIView):
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsAdminUser()]
+
+        return [AllowAny()]
+
+    def get(self, request):
+        subscriptions = AvailabilitySubscription.objects.select_related(
+            "variant",
+            "variant__product",
+        ).order_by("-created_at")
+
+        subscription_status = request.query_params.get("status")
+
+        if subscription_status:
+            subscriptions = subscriptions.filter(
+                status=subscription_status.upper(),
+            )
+
+        return Response(
+            AvailabilitySubscriptionSerializer(
+                subscriptions,
+                many=True,
+            ).data
+        )
+
+    def post(self, request):
+        serializer = AvailabilitySubscriptionCreateSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        subscription = AvailabilitySubscriptionService.create_subscription(
+            **serializer.validated_data,
+            user=(
+                request.user
+                if request.user.is_authenticated
+                else None
+            ),
+        )
+
+        return Response(
+            AvailabilitySubscriptionSerializer(subscription).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AvailabilitySubscriptionDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def patch(self, request, pk):
+        subscription = get_object_or_404(
+            AvailabilitySubscription,
+            pk=pk,
+        )
+
+        serializer = AvailabilitySubscriptionStatusSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        subscription = (
+            AvailabilitySubscriptionService.update_subscription_status(
+                subscription,
+                serializer.validated_data["status"],
+            )
+        )
+
+        return Response(
+            AvailabilitySubscriptionSerializer(subscription).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class ProductEnquiryListCreateView(APIView):
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsAdminUser()]
+
+        return [AllowAny()]
+
+    def get(self, request):
+        enquiries = ProductEnquiry.objects.select_related(
+            "product",
+            "variant",
+            "user",
+        ).order_by("-created_at")
+
+        enquiry_status = request.query_params.get("status")
+
+        if enquiry_status:
+            enquiries = enquiries.filter(
+                status=enquiry_status.upper(),
+            )
+
+        paginator = StandardResultsSetPagination()
+        page = paginator.paginate_queryset(enquiries, request)
+
+        serializer = ProductEnquirySerializer(
+            page,
+            many=True,
+        )
+
+        return paginator.get_paginated_response(serializer.data)
+
+    def post(self, request):
+        serializer = ProductEnquiryCreateSerializer(
+            data=request.data,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        enquiry = ProductEnquiryService.create_enquiry(
+            serializer.validated_data,
+            user=(
+                request.user
+                if request.user.is_authenticated
+                else None
+            ),
+        )
+
+        return Response(
+            ProductEnquirySerializer(enquiry).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ProductEnquiryDetailView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def patch(self, request, pk):
+        enquiry = get_object_or_404(ProductEnquiry, pk=pk)
+
+        serializer = ProductEnquirySerializer(
+            enquiry,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        enquiry = ProductEnquiryService.update_enquiry(
+            enquiry,
+            serializer.validated_data,
+        )
+
+        return Response(
+            ProductEnquirySerializer(enquiry).data,
             status=status.HTTP_200_OK,
         )
