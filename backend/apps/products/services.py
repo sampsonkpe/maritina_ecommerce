@@ -1,8 +1,20 @@
 from django.db import transaction
+from django.conf import settings
+from django.core.mail import send_mail
+from cloudinary import uploader
+from maritina_ecommerce.cloudinary_config import configure_cloudinary
 from rest_framework.exceptions import ValidationError
 from django.utils import timezone
 
-from .models import Category, Product, ProductVariant, InventoryAlert
+from .models import (
+    Category,
+    Product,
+    ProductVariant,
+    ProductImage,
+    InventoryAlert,
+    AvailabilitySubscription,
+    ProductEnquiry
+)
 
 
 class InventoryAlertService:
@@ -95,7 +107,8 @@ class InventoryAlertService:
             )
 
         return alert
-    
+
+
 class ProductService:
 
     @staticmethod
@@ -115,6 +128,7 @@ class ProductService:
     @staticmethod
     @transaction.atomic
     def create_product(validated_data):
+        validated_data = validated_data.copy()
         variants_data = validated_data.pop("variants", [])
 
         category = validated_data.get("category")
@@ -142,6 +156,7 @@ class ProductService:
     @staticmethod
     @transaction.atomic
     def update_product(product, validated_data):
+        validated_data = validated_data.copy()
         variants_data = validated_data.pop("variants", None)
 
         category = validated_data.get(
@@ -152,8 +167,15 @@ class ProductService:
             "is_archived",
             product.is_archived,
         )
+        is_active = validated_data.get(
+            "is_active",
+            product.is_active,
+        )
 
-        ProductService.validate_category(category, is_archived)
+        ProductService.validate_category(
+            category,
+            is_archived or not is_active,
+        )
 
         for field, value in validated_data.items():
             setattr(product, field, value)
@@ -173,13 +195,13 @@ class ProductService:
                 )
             })
 
-        # Invalidate prefetched relationships after modifying variants.
         if hasattr(product, "_prefetched_objects_cache"):
             product._prefetched_objects_cache.clear()
 
         return product
 
     @staticmethod
+    @transaction.atomic
     def update_variants(product, variants_data):
         submitted_ids = [
             item["id"]
@@ -199,28 +221,35 @@ class ProductService:
             for variant in product.variants.select_for_update()
         }
 
-        for variant_data in variants_data:
-            variant_data = variant_data.copy()
+        # Validate every submitted ID before making changes.
+        invalid_ids = [
+            variant_id
+            for variant_id in submitted_ids
+            if variant_id not in existing_variants
+        ]
+
+        if invalid_ids:
+            raise ValidationError({
+                "variants": (
+                    f"Variant IDs do not belong to this product: "
+                    f"{invalid_ids}."
+                )
+            })
+
+        for submitted_variant_data in variants_data:
+            variant_data = submitted_variant_data.copy()
             variant_id = variant_data.pop("id", None)
 
             if variant_id is None:
-                ProductVariant.objects.create(
+                variant = ProductVariant.objects.create(
                     product=product,
                     **variant_data,
                 )
-                InventoryAlertService.sync_variant_alerts(variant)
 
+                InventoryAlertService.sync_variant_alerts(variant)
                 continue
 
-            variant = existing_variants.get(variant_id)
-
-            if variant is None:
-                raise ValidationError({
-                    "variants": (
-                        f"Variant {variant_id} does not belong "
-                        "to this product."
-                    )
-                })
+            variant = existing_variants[variant_id]
 
             stock = variant_data.pop("stock", None)
 
@@ -229,13 +258,14 @@ class ProductService:
 
             if variant_data:
                 variant.save()
-                InventoryAlertService.sync_variant_alerts(variant)
 
-            if stock is not None:
+            if stock is not None and stock != variant.stock:
                 ProductService.adjust_stock(
                     variant,
                     stock,
                 )
+            else:
+                InventoryAlertService.sync_variant_alerts(variant)
 
         return product
 
@@ -255,7 +285,7 @@ class ProductService:
         if stock < reserved_quantity:
             raise ValidationError({
                 "stock": (
-                    f"Cannot set stock below {reserved_quantity}."
+                    f"Cannot set stock below {reserved_quantity}. "
                     "That quantity is reserved by active checkouts."
                 )
             })
@@ -264,6 +294,11 @@ class ProductService:
         variant.save(update_fields=["stock"])
 
         InventoryAlertService.sync_variant_alerts(variant)
+
+        if variant.stock > 0:
+            AvailabilitySubscriptionService.notify_available_subscribers(
+                variant
+            )
 
         return variant
 
@@ -299,3 +334,403 @@ class CategoryService:
         category.save()
 
         return category
+
+class ProductImageService:
+
+    @staticmethod
+    @transaction.atomic
+    def upload_image(
+        product,
+        image,
+        is_primary=False,
+        display_order=0,
+    ):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        configure_cloudinary()
+
+        upload_result = uploader.upload(
+            image,
+            folder="kahwe/products",
+        )
+
+        if is_primary:
+            ProductImage.objects.filter(
+                product=product,
+                is_archived=False,
+                is_primary=True,
+            ).update(is_primary=False)
+
+        product_image = ProductImage.objects.create(
+            product=product,
+            image=upload_result["secure_url"],
+            is_primary=is_primary,
+            display_order=display_order,
+        )
+
+        if not ProductImage.objects.filter(
+            product=product,
+            is_archived=False,
+            is_primary=True,
+        ).exists():
+            product_image.is_primary = True
+            product_image.save(update_fields=["is_primary"])
+
+        return product_image
+
+    @staticmethod
+    @transaction.atomic
+    def set_primary(product, image):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        image = ProductImage.objects.select_for_update().get(
+            pk=image.pk,
+            product=product,
+            is_archived=False,
+        )
+
+        ProductImage.objects.filter(
+            product=product,
+            is_archived=False,
+            is_primary=True,
+        ).exclude(
+            pk=image.pk,
+        ).update(is_primary=False)
+
+        image.is_primary = True
+        image.save(update_fields=["is_primary"])
+
+        return image
+
+    @staticmethod
+    @transaction.atomic
+    def archive_image(product, image):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        image = ProductImage.objects.select_for_update().get(
+            pk=image.pk,
+            product=product,
+        )
+
+        if image.is_archived:
+            return image
+
+        was_primary = image.is_primary
+
+        image.is_archived = True
+        image.is_primary = False
+        image.save(update_fields=["is_archived", "is_primary"])
+
+        if was_primary:
+            replacement = ProductImage.objects.filter(
+                product=product,
+                is_archived=False,
+            ).order_by(
+                "display_order",
+                "id",
+            ).first()
+
+            if replacement:
+                replacement.is_primary = True
+                replacement.save(update_fields=["is_primary"])
+
+        return image
+
+    @staticmethod
+    @transaction.atomic
+    def restore_image(product, image):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        image = ProductImage.objects.select_for_update().get(
+            pk=image.pk,
+            product=product,
+        )
+
+        if not image.is_archived:
+            return image
+
+        has_primary = ProductImage.objects.filter(
+            product=product,
+            is_archived=False,
+            is_primary=True,
+        ).exists()
+
+        image.is_archived = False
+        image.is_primary = not has_primary
+        image.save(update_fields=["is_archived", "is_primary"])
+
+        return image
+
+    @staticmethod
+    @transaction.atomic
+    def reorder_images(product, images_data):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        image_ids = [
+            item["id"]
+            for item in images_data
+        ]
+
+        images = {
+            image.id: image
+            for image in ProductImage.objects.select_for_update().filter(
+                product=product,
+                is_archived=False,
+                id__in=image_ids,
+            )
+        }
+
+        if len(images) != len(image_ids):
+            raise ValidationError({
+                "images": (
+                    "One or more images do not belong to this product "
+                    "or are archived."
+                )
+            })
+
+        for item in images_data:
+            image = images[item["id"]]
+            image.display_order = item["display_order"]
+            image.save(update_fields=["display_order"])
+
+        return ProductImage.objects.filter(
+            product=product,
+            is_archived=False,
+        ).order_by("display_order", "id")
+
+
+class AvailabilitySubscriptionService:
+
+    @staticmethod
+    @transaction.atomic
+    def create_subscription(
+        variant,
+        email,
+        name="",
+        user=None,
+    ):
+        from apps.checkout.services import CheckoutService
+
+        variant = ProductVariant.objects.select_for_update().select_related(
+            "product",
+            "product__category",
+        ).get(pk=variant.pk)
+
+        product = variant.product
+        category = product.category
+
+        if (
+            not product.is_active
+            or product.is_archived
+            or not category.is_active
+            or category.is_archived
+        ):
+            raise ValidationError({
+                "variant": "This product is not currently available."
+            })
+
+        reserved_quantity = CheckoutService.get_reserved_quantity(
+            variant.id
+        )
+        available_stock = max(
+            variant.stock - reserved_quantity,
+            0,
+        )
+
+        if available_stock > 0:
+            raise ValidationError({
+                "variant": (
+                    "This variant is currently available. "
+                    "An availability notification is not needed."
+                )
+            })
+
+        email = email.strip().lower()
+
+        subscription, created = (
+            AvailabilitySubscription.objects.get_or_create(
+                variant=variant,
+                email=email,
+                status=AvailabilitySubscription.Status.ACTIVE,
+                defaults={
+                    "name": name,
+                    "user": user,
+                },
+            )
+        )
+
+        if not created:
+            if name and not subscription.name:
+                subscription.name = name
+                subscription.save(update_fields=["name"])
+
+            if user and not subscription.user:
+                subscription.user = user
+                subscription.save(update_fields=["user"])
+
+        return subscription
+
+    @staticmethod
+    @transaction.atomic
+    def notify_available_subscribers(variant):
+        from apps.checkout.services import CheckoutService
+
+        variant = ProductVariant.objects.select_for_update().select_related(
+            "product",
+            "product__category",
+        ).get(pk=variant.pk)
+
+        product = variant.product
+        category = product.category
+
+        if (
+            not product.is_active
+            or product.is_archived
+            or not category.is_active
+            or category.is_archived
+        ):
+            return 0
+
+        reserved_quantity = CheckoutService.get_reserved_quantity(
+            variant.id
+        )
+
+        if variant.stock - reserved_quantity <= 0:
+            return 0
+
+        variant = ProductVariant.objects.select_for_update().select_related(
+            "product",
+        ).get(pk=variant.pk)
+
+        if variant.stock <= 0:
+            return 0
+
+        subscriptions = AvailabilitySubscription.objects.select_for_update().filter(
+            variant=variant,
+            status=AvailabilitySubscription.Status.ACTIVE,
+        )
+
+        notified_count = 0
+
+        for subscription in subscriptions:
+            send_mail(
+                subject=f"{variant.product.name} is available again",
+                message=(
+                    f"Hello {subscription.name or 'there'},\n\n"
+                    f"{variant.product.name} - {variant.name} "
+                    "is available again.\n\n"
+                    "You can now visit our store to place your order."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[subscription.email],
+                fail_silently=False,
+            )
+
+            subscription.status = (
+                AvailabilitySubscription.Status.NOTIFIED
+            )
+            subscription.notified_at = timezone.now()
+            subscription.save(
+                update_fields=["status", "notified_at"],
+            )
+
+            notified_count += 1
+
+        return notified_count
+
+    @staticmethod
+    @transaction.atomic
+    def update_subscription_status(subscription, status):
+        subscription = AvailabilitySubscription.objects.select_for_update().get(
+            pk=subscription.pk,
+        )
+
+        subscription.status = status
+
+        if status == AvailabilitySubscription.Status.NOTIFIED:
+            subscription.notified_at = timezone.now()
+            subscription.save(
+                update_fields=["status", "notified_at"],
+            )
+        else:
+            subscription.save(update_fields=["status"])
+
+        return subscription
+
+
+class ProductEnquiryService:
+
+    @staticmethod
+    @transaction.atomic
+    def create_enquiry(validated_data, user=None):
+        product = validated_data["product"]
+        variant = validated_data.get("variant")
+
+        product = Product.objects.select_related(
+            "category",
+        ).get(pk=product.pk)
+
+        category = product.category
+
+        if (
+            not product.is_active
+            or product.is_archived
+            or not category.is_active
+            or category.is_archived
+        ):
+            raise ValidationError({
+                "product": "Enquiries cannot be submitted for this product."
+            })
+
+        if variant:
+            variant = ProductVariant.objects.get(
+                pk=variant.pk,
+                product=product,
+            )
+
+            from apps.checkout.services import CheckoutService
+
+            reserved_quantity = CheckoutService.get_reserved_quantity(
+                variant.id
+            )
+            available_stock = max(
+                variant.stock - reserved_quantity,
+                0,
+            )
+
+            if available_stock > 0:
+                raise ValidationError({
+                    "variant": (
+                        "This variant is currently available. "
+                        "An availability enquiry is not needed."
+                    )
+                })
+
+        return ProductEnquiry.objects.create(
+            user=user,
+            **validated_data,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def update_enquiry(enquiry, validated_data):
+        enquiry = ProductEnquiry.objects.select_for_update().get(
+            pk=enquiry.pk,
+        )
+
+        for field, value in validated_data.items():
+            setattr(enquiry, field, value)
+
+        enquiry.save()
+
+        return enquiry

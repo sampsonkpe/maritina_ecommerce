@@ -7,6 +7,8 @@ from .models import (
     ProductVariant,
     ProductSettings,
     InventoryAlert,
+    AvailabilitySubscription,
+    ProductEnquiry,
 )
 
 
@@ -301,3 +303,175 @@ class InventoryAlertSerializer(serializers.ModelSerializer):
             "resolved_at",
         ]
         read_only_fields = fields
+
+class ProductImageUploadSerializer(serializers.Serializer):
+    image = serializers.ImageField()
+    is_primary = serializers.BooleanField(required=False, default=False)
+    display_order = serializers.IntegerField(required=False, default=0)
+
+
+class ProductImageReorderSerializer(serializers.Serializer):
+    images = serializers.ListField(
+        child=serializers.DictField(),
+        allow_empty=False,
+    )
+
+    def validate_images(self, value):
+        validated_images = []
+        seen_ids = set()
+
+        for item in value:
+            image_id = item.get("id")
+            display_order = item.get("display_order")
+
+            if not isinstance(image_id, int) or image_id <= 0:
+                raise serializers.ValidationError(
+                    "Every image must have a valid ID."
+                )
+
+            if image_id in seen_ids:
+                raise serializers.ValidationError(
+                    "An image cannot appear more than once."
+                )
+
+            if not isinstance(display_order, int) or display_order < 0:
+                raise serializers.ValidationError(
+                    "Display order must be a non-negative integer."
+                )
+
+            seen_ids.add(image_id)
+            validated_images.append({
+                "id": image_id,
+                "display_order": display_order,
+            })
+
+        return validated_images
+
+
+class AvailabilitySubscriptionCreateSerializer(serializers.Serializer):
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.select_related(
+            "product",
+            "product__category",
+        )
+    )
+    name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=255,
+    )
+    email = serializers.EmailField()
+
+
+class AvailabilitySubscriptionSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(
+        source="variant.product.name",
+        read_only=True,
+    )
+    variant_name = serializers.CharField(
+        source="variant.name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = AvailabilitySubscription
+        fields = [
+            "id",
+            "variant",
+            "product_name",
+            "variant_name",
+            "name",
+            "email",
+            "status",
+            "created_at",
+            "notified_at",
+        ]
+        read_only_fields = [
+            "id",
+            "status",
+            "created_at",
+            "notified_at",
+        ]
+
+
+class AvailabilitySubscriptionStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=[
+            AvailabilitySubscription.Status.NOTIFIED,
+            AvailabilitySubscription.Status.CANCELLED,
+        ]
+    )
+
+
+class ProductEnquiryCreateSerializer(serializers.ModelSerializer):
+    product = serializers.PrimaryKeyRelatedField(
+        queryset=Product.objects.select_related("category")
+    )
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.select_related("product"),
+        required=False,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = ProductEnquiry
+        fields = [
+            "product",
+            "variant",
+            "customer_name",
+            "email",
+            "phone",
+            "message",
+        ]
+
+    def validate(self, attrs):
+        product = attrs["product"]
+        variant = attrs.get("variant")
+
+        if variant and variant.product_id != product.id:
+            raise serializers.ValidationError({
+                "variant": "The selected variant does not belong to this product."
+            })
+
+        return attrs
+
+
+class ProductEnquirySerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(
+        source="product.name",
+        read_only=True,
+    )
+    variant_name = serializers.CharField(
+        source="variant.name",
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = ProductEnquiry
+        fields = [
+            "id",
+            "product",
+            "product_name",
+            "variant",
+            "variant_name",
+            "customer_name",
+            "email",
+            "phone",
+            "message",
+            "status",
+            "admin_notes",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "product",
+            "variant",
+            "customer_name",
+            "email",
+            "phone",
+            "message",
+            "created_at",
+            "updated_at",
+        ]
