@@ -18,6 +18,7 @@ import Alert from "../../components/common/Alert";
 import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import ErrorState from "../../components/common/ErrorState";
+import PageContainer from "../../components/common/PageContainer";
 
 interface ProductFilters {
   search: string;
@@ -329,7 +330,7 @@ export default function AdminProductsPage() {
     filters.status !== "all";
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-8">
+    <PageContainer className="space-y-8">
       {/* Page heading */}
       <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
         <div>
@@ -365,10 +366,6 @@ export default function AdminProductsPage() {
       {/* Catalogue toolbar */}
       <section className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
         <div className="mb-5">
-          <h2 className="text-base font-semibold">
-            Product catalogue
-          </h2>
-
           <p className="mt-1 text-xs text-(--color-text-muted)">
             {pagination?.count ?? 0} products in the catalogue
           </p>
@@ -728,6 +725,6 @@ export default function AdminProductsPage() {
           </>
         )}
       </section>
-    </div>
+    </PageContainer>
   );
 }

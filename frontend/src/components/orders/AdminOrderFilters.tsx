@@ -4,7 +4,7 @@ import {
   PAYMENT_STATUS_OPTIONS,
 } from "../../constants/order";
 
-import Button from "../common/Button";
+import Input from "../common/Input";
 import Select from "../common/Select";
 
 interface AdminOrderFiltersProps {
@@ -30,52 +30,38 @@ export default function AdminOrderFilters({
   onDeliveryTypeChange,
   onClear,
 }: AdminOrderFiltersProps) {
-  return (
-    <div className="mb-8 space-y-4">
-      {/* Search */}
-      <input
-        aria-label="Search orders"
-        type="text"
-        placeholder="Search by customer name, email, phone or order ID..."
-        value={search}
-        onChange={(e) => onSearchChange(e.target.value)}
-        className="
-          w-full
-          min-w-0
-          rounded-(--radius-md)
-          border
-          border-(--color-border)
-          bg-(--color-surface)
-          px-4
-          py-3
-          text-sm
-          text-(--color-text)
-          outline-none
-          transition-colors
-          placeholder:text-(--color-text-muted)
-          focus:border-(--color-text)
-          focus-visible:ring-2
-          focus-visible:ring-(--color-accent)
-          focus-visible:ring-offset-2
-          focus-visible:ring-offset-(--color-background)
-        "
-      />
+  const hasFilters =
+    search.trim() !== "" ||
+    statusFilter !== "" ||
+    paymentStatusFilter !== "" ||
+    deliveryTypeFilter !== "";
 
-      {/* Filters */}
-      <div
-        className="
-          grid
-          grid-cols-1
-          gap-3
-          sm:grid-cols-2
-          lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]
-          lg:items-center
-        "
-      >
+  return (
+    <section
+      className="
+        rounded-(--radius-lg)
+        border
+        border-(--color-border)
+        bg-(--color-surface)
+        p-5
+        sm:p-6
+      "
+    >
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Input
+          label="Search orders"
+          name="search"
+          type="search"
+          placeholder="Search by customer, email, phone or order ID..."
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+
         <Select
-          aria-label="Filter by order status"
+          label="Order status"
+          name="status"
           value={statusFilter}
-          onChange={(e) => onStatusChange(e.target.value)}
+          onChange={(event) => onStatusChange(event.target.value)}
         >
           <option value="">All Order Statuses</option>
 
@@ -87,10 +73,11 @@ export default function AdminOrderFilters({
         </Select>
 
         <Select
-          aria-label="Filter by payment status"
+          label="Payment status"
+          name="paymentStatus"
           value={paymentStatusFilter}
-          onChange={(e) =>
-            onPaymentStatusChange(e.target.value)
+          onChange={(event) =>
+            onPaymentStatusChange(event.target.value)
           }
         >
           <option value="">All Payment Statuses</option>
@@ -103,33 +90,41 @@ export default function AdminOrderFilters({
         </Select>
 
         <Select
-          aria-label="Filter by delivery type"
+          label="Delivery types"
+          name="deliveryType"
           value={deliveryTypeFilter}
-          onChange={(e) =>
-            onDeliveryTypeChange(e.target.value)
+          onChange={(event) =>
+            onDeliveryTypeChange(event.target.value)
           }
         >
           <option value="">All Delivery Types</option>
-
-          <option value={DELIVERY_TYPE.DELIVERY}>
-            Delivery
-          </option>
-
-          <option value={DELIVERY_TYPE.PICKUP}>
-            Pickup
-          </option>
+          <option value={DELIVERY_TYPE.DELIVERY}>Delivery</option>
+          <option value={DELIVERY_TYPE.PICKUP}>Pickup</option>
         </Select>
-
-        <Button
-          type="button"
-          variant="secondary"
-          rounded="full"
-          onClick={onClear}
-          className="w-full lg:w-auto lg:px-6"
-        >
-          Clear Filters
-        </Button>
       </div>
-    </div>
+
+      {hasFilters && (
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={onClear}
+            className="
+              text-sm
+              font-medium
+              text-(--color-text-muted)
+              underline
+              underline-offset-4
+              transition-colors
+              hover:text-(--color-text)
+              focus-visible:outline-2
+              focus-visible:outline-offset-4
+              focus-visible:outline-(--color-accent)
+            "
+          >
+            Clear Filters
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

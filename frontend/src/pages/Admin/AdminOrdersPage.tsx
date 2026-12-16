@@ -11,7 +11,6 @@ import {
   type OrderStatus,
 } from "../../constants/order";
 
-import PageHeader from "../../components/common/PageHeader";
 import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import PageContainer from "../../components/common/PageContainer";
@@ -82,9 +81,7 @@ export default function AdminOrdersPage() {
           search: debouncedSearch,
         });
 
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
 
         setOrders(data);
 
@@ -99,15 +96,11 @@ export default function AdminOrdersPage() {
 
         setSelectedStatuses(initialStatuses);
       } catch (error) {
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
 
         console.error(error);
 
-        setError(
-          "Failed to load orders. Please try again."
-        );
+        setError("Failed to load orders. Please try again.");
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -132,9 +125,7 @@ export default function AdminOrdersPage() {
    * Example: /admin/orders?order=31
    */
   useEffect(() => {
-    if (loading) {
-      return;
-    }
+    if (loading) return;
 
     const orderId = Number(searchParams.get("order"));
 
@@ -150,9 +141,7 @@ export default function AdminOrdersPage() {
       (order) => order.id === orderId
     );
 
-    if (!orderExists) {
-      return;
-    }
+    if (!orderExists) return;
 
     processedOrderId.current = orderId;
 
@@ -186,9 +175,7 @@ export default function AdminOrdersPage() {
   );
 
   useEffect(() => {
-    if (!hasActiveCancellationRefunds) {
-      return;
-    }
+    if (!hasActiveCancellationRefunds) return;
 
     const refreshOrders = async () => {
       try {
@@ -199,59 +186,43 @@ export default function AdminOrdersPage() {
           search: debouncedSearch,
         });
 
-        setOrders((currentOrders) => {
-          const previousStatuses = new Map(
-            currentOrders.map((order) => [
-              order.id,
-              order.status,
-            ])
-          );
+        const previousStatuses = new Map(
+          orders.map((order) => [order.id, order.status])
+        );
 
-          setSelectedStatuses((currentStatuses) => {
-            const updatedStatuses = {
-              ...currentStatuses,
-            };
+        setSelectedStatuses((currentStatuses) => {
+          const updatedStatuses = { ...currentStatuses };
 
-            data.forEach((order) => {
-              const previousStatus = previousStatuses.get(
-                order.id
-              );
+          data.forEach((order) => {
+            const previousStatus = previousStatuses.get(order.id);
 
-              /*
-               * Update the dropdown only when it still
-               * reflects the previous actual order status.
-               * This preserves any unsaved admin selection.
-               */
-              if (
-                currentStatuses[order.id] === previousStatus
-              ) {
-                updatedStatuses[order.id] = order.status;
-              }
-            });
-
-            return updatedStatuses;
+            /*
+             * Update the dropdown only when it still reflects
+             * the previous actual order status. This preserves
+             * any unsaved admin selection.
+             */
+            if (currentStatuses[order.id] === previousStatus) {
+              updatedStatuses[order.id] = order.status;
+            }
           });
 
-          return data;
+          return updatedStatuses;
         });
+
+        setOrders(data);
       } catch (error) {
-        console.error(
-          "Failed to refresh orders:",
-          error
-        );
+        console.error("Failed to refresh orders:", error);
       }
     };
 
-    const interval = window.setInterval(
-      refreshOrders,
-      20000
-    );
+    const interval = window.setInterval(refreshOrders, 20000);
 
     return () => {
       window.clearInterval(interval);
     };
   }, [
     hasActiveCancellationRefunds,
+    orders,
     statusFilter,
     paymentStatusFilter,
     deliveryTypeFilter,
@@ -282,15 +253,11 @@ export default function AdminOrdersPage() {
       (order) => order.id === orderId
     );
 
-    if (!currentOrder) {
-      return;
-    }
+    if (!currentOrder) return;
 
     const newStatus = selectedStatuses[orderId];
 
-    if (!newStatus || currentOrder.status === newStatus) {
-      return;
-    }
+    if (!newStatus || currentOrder.status === newStatus) return;
 
     setUpdatingOrders((current) =>
       current.includes(orderId)
@@ -299,18 +266,12 @@ export default function AdminOrdersPage() {
     );
 
     try {
-      await orderService.updateOrderStatus(
-        orderId,
-        newStatus
-      );
+      await orderService.updateOrderStatus(orderId, newStatus);
 
       setOrders((current) =>
         current.map((order) =>
           order.id === orderId
-            ? {
-                ...order,
-                status: newStatus,
-              }
+            ? { ...order, status: newStatus }
             : order
         )
       );
@@ -320,24 +281,16 @@ export default function AdminOrdersPage() {
         [orderId]: newStatus,
       }));
 
-      setMessage(
-        `Order #${orderId} status updated.`
-      );
+      setMessage(`Order #${orderId} status updated.`);
     } catch (error) {
       console.error(error);
 
-      /*
-       * The backend rejected the transition.
-       * Restore the dropdown to the actual order status.
-       */
       setSelectedStatuses((current) => ({
         ...current,
         [orderId]: currentOrder.status,
       }));
 
-      setError(
-        "Failed to update order status."
-      );
+      setError("Failed to update order status.");
     } finally {
       setUpdatingOrders((current) =>
         current.filter((id) => id !== orderId)
@@ -350,17 +303,13 @@ export default function AdminOrdersPage() {
       (order) => order.id === orderId
     );
 
-    if (!currentOrder) {
-      return;
-    }
+    if (!currentOrder) return;
 
     const confirmed = window.confirm(
       `Are you sure you want to cancel Order #${orderId}?`
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     setError("");
     setMessage("");
@@ -372,8 +321,7 @@ export default function AdminOrdersPage() {
     );
 
     try {
-      const result =
-        await orderService.cancelAdminOrder(orderId);
+      const result = await orderService.cancelAdminOrder(orderId);
 
       /*
        * Unpaid orders are cancelled immediately.
@@ -401,9 +349,7 @@ export default function AdminOrdersPage() {
           [orderId]: ORDER_STATUS.CANCELLED,
         }));
 
-        setMessage(
-          `Order #${orderId} cancelled successfully.`
-        );
+        setMessage(`Order #${orderId} cancelled successfully.`);
       } else {
         /*
          * Immediately retrieve the latest refund status
@@ -440,10 +386,7 @@ export default function AdminOrdersPage() {
       }
     } catch (error) {
       console.error(error);
-
-      setError(
-        "Failed to cancel order."
-      );
+      setError("Failed to cancel order.");
     } finally {
       setCancellingOrders((current) =>
         current.filter((id) => id !== orderId)
@@ -458,8 +401,7 @@ export default function AdminOrdersPage() {
   ];
 
   const activeOrders = orders.filter(
-    (order) =>
-      !activeExcludedStatuses.includes(order.status)
+    (order) => !activeExcludedStatuses.includes(order.status)
   );
 
   const fulfilledOrders = orders.filter(
@@ -469,19 +411,14 @@ export default function AdminOrdersPage() {
   );
 
   const cancelledOrders = orders.filter(
-    (order) =>
-      order.status === ORDER_STATUS.CANCELLED
+    (order) => order.status === ORDER_STATUS.CANCELLED
   );
 
-  const renderOrders = (
-    ordersToRender: Order[]
-  ) => (
+  const renderOrders = (ordersToRender: Order[]) => (
     <div className="space-y-5">
       {ordersToRender.map((order) => {
         const expanded = expandedOrders.includes(order.id);
-
-        const cancelling =
-          cancellingOrders.includes(order.id);
+        const cancelling = cancellingOrders.includes(order.id);
 
         return (
           <article
@@ -539,9 +476,7 @@ export default function AdminOrdersPage() {
     title: string,
     ordersToRender: Order[]
   ) => {
-    if (ordersToRender.length === 0) {
-      return null;
-    }
+    if (ordersToRender.length === 0) return null;
 
     const collapsed = collapsedSections.includes(key);
 
@@ -612,19 +547,24 @@ export default function AdminOrdersPage() {
   }
 
   return (
-    <PageContainer>
-      <PageHeader title="All Orders" />
+    <PageContainer className="space-y-8">
+      {/* Page heading */}
+      <div>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+          All Orders
+        </h1>
 
-      {error && (
-        <div className="mb-4">
-          <Alert message={error} />
-        </div>
-      )}
+        <p className="mt-2 text-sm text-(--color-text-muted)">
+          Search and filter orders by their details and current status.
+        </p>
+      </div>
+
+      {/* Notifications */}
+      {error && <Alert message={error} />}
 
       {message && (
         <div
           className="
-            mb-8
             rounded-2xl
             border
             border-(--color-border)
@@ -639,6 +579,7 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      {/* Filters */}
       <AdminOrderFilters
         search={search}
         statusFilter={statusFilter}
@@ -656,15 +597,12 @@ export default function AdminOrdersPage() {
         }}
       />
 
+      {/* Orders */}
       {orders.length === 0 ? (
         <EmptyState title="No orders found." />
       ) : (
         <div className="space-y-12">
-          {renderSection(
-            "active",
-            "Active Orders",
-            activeOrders
-          )}
+          {renderSection("active", "Active Orders", activeOrders)}
 
           {renderSection(
             "fulfilled",

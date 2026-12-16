@@ -2,22 +2,26 @@ import type { ReactNode } from "react";
 
 interface PageContainerProps {
   children: ReactNode;
-  maxWidth?: "5xl" | "6xl";
   className?: string;
 }
 
 export default function PageContainer({
   children,
-  maxWidth = "5xl",
   className = "",
 }: PageContainerProps) {
   return (
     <div
-      className={`mx-auto p-8 ${
-        maxWidth === "6xl"
-          ? "max-w-6xl"
-          : "max-w-5xl"
-      } ${className}`}
+      className={`
+        mx-auto
+        w-full
+        max-w-7xl
+        px-4
+        py-6
+        sm:px-6
+        sm:py-8
+        lg:px-8
+        ${className}
+      `}
     >
       {children}
     </div>
