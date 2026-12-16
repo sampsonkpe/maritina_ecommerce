@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, Plus, RefreshCw, Package } from "lucide-react";
+import { Plus, Package } from "lucide-react";
 
 import { productService } from "../../services/productService";
+import axios from "axios";
 
 import type {
   Category,
@@ -14,7 +15,6 @@ import Button from "../../components/common/Button";
 import Input from "../../components/common/Input";
 import Select from "../../components/common/Select";
 import Alert from "../../components/common/Alert";
-import StatusBadge from "../../components/common/StatusBadge";
 import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import ErrorState from "../../components/common/ErrorState";
@@ -33,10 +33,86 @@ const INITIAL_FILTERS: ProductFilters = {
 
 const PAGE_SIZE = 10;
 
+function getProductActionError(error: unknown) {
+  const fallback =
+    "We couldn't archive this product. Please try again.";
+
+  if (!axios.isAxiosError(error)) {
+    return fallback;
+  }
+
+  const data = error.response?.data;
+
+  if (!data || typeof data !== "object") {
+    return fallback;
+  }
+
+  const response = data as Record<string, unknown>;
+
+  // Handle the backend's variant validation rule.
+  if (
+    Array.isArray(response.variants) &&
+    response.variants.length > 0
+  ) {
+    return (
+      "This product cannot be archived because it has no variants. " +
+      "Add at least one variant before archiving it."
+    );
+  }
+
+  // Handle general API validation messages.
+  if (typeof response.detail === "string") {
+    return response.detail;
+  }
+
+  if (typeof response.message === "string") {
+    return response.message;
+  }
+
+  // Handle field-level validation errors.
+  const messages = Object.values(response).flatMap((value) =>
+    Array.isArray(value)
+      ? value.filter(
+          (item): item is string => typeof item === "string"
+        )
+      : typeof value === "string"
+        ? [value]
+        : []
+  );
+
+  return messages.length > 0
+    ? messages.join(" ")
+    : fallback;
+}
+
 function getProductStatus(product: Product) {
   if (product.is_archived) return "archived";
   if (!product.is_active) return "inactive";
   return "active";
+}
+
+function ProductStatus({ product }: { product: Product }) {
+  const status = getProductStatus(product);
+
+  const styles = {
+    active: "text-(--color-success)",
+    inactive: "text-(--color-text-muted)",
+    archived: "text-(--color-warning)",
+  };
+
+  const labels = {
+    active: "Active",
+    inactive: "Inactive",
+    archived: "Archived",
+  };
+
+  return (
+    <span
+      className={`text-sm font-medium ${styles[status]}`}
+    >
+      {labels[status]}
+    </span>
+  );
 }
 
 function getProductImage(product: Product) {
@@ -75,6 +151,7 @@ export default function AdminProductsPage() {
   );
 
   const [page, setPage] = useState(1);
+
   const [pagination, setPagination] =
     useState<PaginatedResponse<Product> | null>(null);
 
@@ -82,6 +159,7 @@ export default function AdminProductsPage() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
+
   const [processingId, setProcessingId] = useState<number | null>(
     null
   );
@@ -163,27 +241,6 @@ export default function AdminProductsPage() {
     };
   }, [loadProducts]);
 
-  // Manually refresh the current catalogue view.
-  const refreshProducts = async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const data = await loadProducts();
-
-      setProducts(data.results);
-      setPagination(data);
-    } catch (error) {
-      console.error("Failed to refresh products:", error);
-
-      setError(
-        "We couldn't load the product catalogue. Please try again."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // Update a filter and return to the first page.
   const updateFilter = (
     key: keyof ProductFilters,
@@ -242,16 +299,22 @@ export default function AdminProductsPage() {
         );
       }
 
-      await refreshProducts();
+      // Reload the current catalogue view after the action.
+      setLoading(true);
+
+      const data = await loadProducts();
+
+      setProducts(data.results);
+      setPagination(data);
+      setError("");
     } catch (error) {
       console.error("Product lifecycle action failed:", error);
 
       setActionError(
-        `We couldn't ${
-          isArchived ? "restore" : "archive"
-        } this product. Please try again.`
+        getProductActionError(error)
       );
     } finally {
+      setLoading(false);
       setProcessingId(null);
     }
   };
@@ -301,50 +364,26 @@ export default function AdminProductsPage() {
 
       {/* Catalogue toolbar */}
       <section className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
-        <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-base font-semibold">
-              Product catalogue
-            </h2>
+        <div className="mb-5">
+          <h2 className="text-base font-semibold">
+            Product catalogue
+          </h2>
 
-            <p className="mt-1 text-xs text-(--color-text-muted)">
-              {pagination?.count ?? 0} products in the catalogue
-            </p>
-          </div>
-
-          <Button
-            variant="secondary"
-            rounded="md"
-            onClick={refreshProducts}
-            disabled={loading}
-          >
-            <RefreshCw
-              size={15}
-              className={loading ? "animate-spin" : ""}
-              aria-hidden="true"
-            />
-            Refresh
-          </Button>
+          <p className="mt-1 text-xs text-(--color-text-muted)">
+            {pagination?.count ?? 0} products in the catalogue
+          </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <div className="relative">
-            <Input
-              label="Search products"
-              name="search"
-              placeholder="Search by product name..."
-              value={filters.search}
-              onChange={(event) =>
-                updateFilter("search", event.target.value)
-              }
-            />
-
-            <Search
-              size={17}
-              className="pointer-events-none absolute right-3.5 top-[2.65rem] text-(--color-text-muted)"
-              aria-hidden="true"
-            />
-          </div>
+          <Input
+            label="Search products"
+            name="search"
+            placeholder="Search by product name..."
+            value={filters.search}
+            onChange={(event) =>
+              updateFilter("search", event.target.value)
+            }
+          />
 
           <Select
             label="Category"
@@ -405,7 +444,25 @@ export default function AdminProductsPage() {
             <div className="mt-4 flex justify-center">
               <Button
                 variant="secondary"
-                onClick={refreshProducts}
+                onClick={() => {
+                  setLoading(true);
+                  loadProducts()
+                    .then((data) => {
+                      setProducts(data.results);
+                      setPagination(data);
+                      setError("");
+                    })
+                    .catch((error) => {
+                      console.error(
+                        "Failed to reload products:",
+                        error
+                      );
+                      setError(
+                        "We couldn't load the product catalogue. Please try again."
+                      );
+                    })
+                    .finally(() => setLoading(false));
+                }}
               >
                 Try again
               </Button>
@@ -462,8 +519,6 @@ export default function AdminProductsPage() {
                       (item) => item.id === product.category
                     );
 
-                    const status = getProductStatus(product);
-
                     return (
                       <tr
                         key={product.id}
@@ -516,7 +571,7 @@ export default function AdminProductsPage() {
                         </td>
 
                         <td className="px-6 py-4">
-                          <StatusBadge status={status} />
+                          <ProductStatus product={product} />
                         </td>
 
                         <td className="px-6 py-4">
@@ -552,8 +607,6 @@ export default function AdminProductsPage() {
                   (item) => item.id === product.category
                 );
 
-                const status = getProductStatus(product);
-
                 return (
                   <article
                     key={product.id}
@@ -584,7 +637,7 @@ export default function AdminProductsPage() {
                         </p>
 
                         <div className="mt-2">
-                          <StatusBadge status={status} />
+                          <ProductStatus product={product} />
                         </div>
                       </div>
                     </div>
@@ -634,16 +687,12 @@ export default function AdminProductsPage() {
             <div className="flex flex-col gap-4 border-t border-(--color-border) px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <p className="text-xs text-(--color-text-muted)">
                 Showing{" "}
-                {pagination
-                  ? (page - 1) * PAGE_SIZE + 1
-                  : 0}
+                {(page - 1) * PAGE_SIZE + 1}
                 {"–"}
-                {pagination
-                  ? Math.min(
-                      page * PAGE_SIZE,
-                      pagination.count
-                    )
-                  : 0}
+                {Math.min(
+                  page * PAGE_SIZE,
+                  pagination?.count ?? 0
+                )}
                 {" of "}
                 {pagination?.count ?? 0} products
               </p>

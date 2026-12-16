@@ -178,7 +178,7 @@ export default function AdminSidebar({
                   flex items-center gap-3
                   rounded-(--radius-md)
                   px-3 py-2.5
-                  text-sm font-medium
+                  text-sm
                   transition-all duration-200
                   focus-visible:outline-none
                   focus-visible:ring-2

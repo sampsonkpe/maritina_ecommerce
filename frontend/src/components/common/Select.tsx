@@ -1,4 +1,6 @@
+import { useId } from "react";
 import type { SelectHTMLAttributes } from "react";
+import { ChevronDown } from "lucide-react";
 
 interface SelectProps
   extends SelectHTMLAttributes<HTMLSelectElement> {
@@ -14,10 +16,12 @@ export default function Select({
   children,
   ...props
 }: SelectProps) {
-  const selectId = id ?? props.name;
+  const generatedId = useId();
+  const selectId = id ?? props.name ?? generatedId;
+  const errorId = `${selectId}-error`;
 
   return (
-    <div>
+    <div className="w-full">
       {label && (
         <label
           htmlFor={selectId}
@@ -44,50 +48,65 @@ export default function Select({
         </label>
       )}
 
-      <select
-        {...props}
-        id={selectId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={
-          error
-            ? `${selectId}-error`
-            : undefined
-        }
-        className={`
-          min-h-11
-          w-full
-          rounded-(--radius-md)
-          border
-          border-(--color-border)
-          bg-(--color-surface)
-          px-3.5
-          py-2.5
-          text-sm
-          text-(--color-text)
-          outline-none
-          transition-colors
-          duration-200
-          focus:border-(--color-text)
-          focus:ring-2
-          focus:ring-(--color-accent)
-          focus:ring-offset-1
-          focus:ring-offset-(--color-background)
-          disabled:cursor-not-allowed
-          disabled:opacity-60
-          ${
-            error
+      <div className="relative">
+        <select
+          {...props}
+          id={selectId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={`
+            block
+            h-11
+            w-full
+            appearance-none
+            rounded-(--radius-md)
+            border
+            border-(--color-border)
+            bg-(--color-surface)
+            py-2
+            pl-3.5
+            pr-10
+            text-sm
+            leading-5
+            text-(--color-text)
+            outline-none
+            transition-colors
+            duration-200
+            focus:border-(--color-text)
+            focus:ring-2
+            focus:ring-(--color-accent)
+            focus:ring-offset-1
+            focus:ring-offset-(--color-background)
+            disabled:cursor-not-allowed
+            disabled:opacity-60
+            ${error
               ? "border-(--color-error) focus:border-(--color-error) focus:ring-(--color-error)"
               : ""
-          }
-          ${className}
-        `}
-      >
-        {children}
-      </select>
+            }
+            ${className}
+          `}
+        >
+          {children}
+        </select>
+
+        <ChevronDown
+          size={17}
+          strokeWidth={1.8}
+          aria-hidden="true"
+          className="
+            pointer-events-none
+            absolute
+            right-3.5
+            top-1/2
+            -translate-y-1/2
+            text-(--color-text-muted)
+          "
+        />
+      </div>
 
       {error && (
         <p
-          id={`${selectId}-error`}
+          id={errorId}
           role="alert"
           className="mt-2 text-xs text-(--color-error)"
         >
