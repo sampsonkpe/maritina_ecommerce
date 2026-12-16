@@ -1,0 +1,684 @@
+import { useCallback, useEffect, useState } from "react";
+import { Search, Plus, RefreshCw, Package } from "lucide-react";
+
+import { productService } from "../../services/productService";
+
+import type {
+  Category,
+  PaginatedResponse,
+  Product,
+  ProductListParams,
+} from "../../types/product";
+
+import Button from "../../components/common/Button";
+import Input from "../../components/common/Input";
+import Select from "../../components/common/Select";
+import Alert from "../../components/common/Alert";
+import StatusBadge from "../../components/common/StatusBadge";
+import LoadingState from "../../components/common/LoadingState";
+import EmptyState from "../../components/common/EmptyState";
+import ErrorState from "../../components/common/ErrorState";
+
+interface ProductFilters {
+  search: string;
+  category: string;
+  status: string;
+}
+
+const INITIAL_FILTERS: ProductFilters = {
+  search: "",
+  category: "",
+  status: "all",
+};
+
+const PAGE_SIZE = 10;
+
+function getProductStatus(product: Product) {
+  if (product.is_archived) return "archived";
+  if (!product.is_active) return "inactive";
+  return "active";
+}
+
+function getProductImage(product: Product) {
+  const primaryImage = product.images.find(
+    (image) => image.is_primary && !image.is_archived
+  );
+
+  const firstActiveImage = product.images.find(
+    (image) => !image.is_archived
+  );
+
+  return (
+    primaryImage?.image ??
+    firstActiveImage?.image ??
+    product.image
+  );
+}
+
+function getAvailableStock(product: Product) {
+  return product.variants.reduce(
+    (total, variant) => total + variant.available_stock,
+    0
+  );
+}
+
+function getVariantCount(product: Product) {
+  return product.variants.length;
+}
+
+export default function AdminProductsPage() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+
+  const [filters, setFilters] = useState<ProductFilters>(
+    INITIAL_FILTERS
+  );
+
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] =
+    useState<PaginatedResponse<Product> | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [processingId, setProcessingId] = useState<number | null>(
+    null
+  );
+
+  // Build API parameters from the current filters and page.
+  const loadProducts = useCallback(async () => {
+    const params: ProductListParams = { page };
+
+    if (filters.search.trim()) {
+      params.search = filters.search.trim();
+    }
+
+    if (filters.category) {
+      params.category = Number(filters.category);
+    }
+
+    if (filters.status === "active") {
+      params.is_active = true;
+      params.is_archived = false;
+    } else if (filters.status === "inactive") {
+      params.is_active = false;
+      params.is_archived = false;
+    } else if (filters.status === "archived") {
+      params.is_archived = true;
+    }
+
+    return productService.getProducts(params);
+  }, [filters, page]);
+
+  // Load categories once when the page mounts.
+  useEffect(() => {
+    let cancelled = false;
+
+    productService
+      .getCategories()
+      .then((data) => {
+        if (!cancelled) {
+          setCategories(data);
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to load categories:", error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load products whenever filters or pagination change.
+  useEffect(() => {
+    let cancelled = false;
+
+    loadProducts()
+      .then((data) => {
+        if (cancelled) return;
+
+        setProducts(data.results);
+        setPagination(data);
+        setError("");
+      })
+      .catch((error) => {
+        if (cancelled) return;
+
+        console.error("Failed to load products:", error);
+
+        setError(
+          "We couldn't load the product catalogue. Please try again."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadProducts]);
+
+  // Manually refresh the current catalogue view.
+  const refreshProducts = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const data = await loadProducts();
+
+      setProducts(data.results);
+      setPagination(data);
+    } catch (error) {
+      console.error("Failed to refresh products:", error);
+
+      setError(
+        "We couldn't load the product catalogue. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Update a filter and return to the first page.
+  const updateFilter = (
+    key: keyof ProductFilters,
+    value: string
+  ) => {
+    setFilters((current) => ({
+      ...current,
+      [key]: value,
+    }));
+
+    setPage(1);
+    setLoading(true);
+    setError("");
+    setActionError("");
+    setActionSuccess("");
+  };
+
+  // Clear all catalogue filters.
+  const resetFilters = () => {
+    setFilters(INITIAL_FILTERS);
+    setPage(1);
+    setLoading(true);
+    setError("");
+    setActionError("");
+    setActionSuccess("");
+  };
+
+  // Archive or restore a product.
+  const handleLifecycleChange = async (product: Product) => {
+    const isArchived = product.is_archived;
+
+    const confirmed = window.confirm(
+      isArchived
+        ? `Restore "${product.name}"?`
+        : `Archive "${product.name}"?`
+    );
+
+    if (!confirmed) return;
+
+    setProcessingId(product.id);
+    setActionError("");
+    setActionSuccess("");
+
+    try {
+      if (isArchived) {
+        await productService.restoreProduct(product.id);
+
+        setActionSuccess(
+          `${product.name} has been restored.`
+        );
+      } else {
+        await productService.archiveProduct(product.id);
+
+        setActionSuccess(
+          `${product.name} has been archived.`
+        );
+      }
+
+      await refreshProducts();
+    } catch (error) {
+      console.error("Product lifecycle action failed:", error);
+
+      setActionError(
+        `We couldn't ${
+          isArchived ? "restore" : "archive"
+        } this product. Please try again.`
+      );
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const totalPages = pagination
+    ? Math.ceil(pagination.count / PAGE_SIZE)
+    : 0;
+
+  const hasFilters =
+    filters.search !== "" ||
+    filters.category !== "" ||
+    filters.status !== "all";
+
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-8">
+      {/* Page heading */}
+      <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            Catalogue Management
+          </h1>
+
+          <p className="mt-2 text-sm text-(--color-text-muted)">
+            Manage your products, variants and catalogue visibility.
+          </p>
+        </div>
+
+        <Button
+          onClick={() => {
+            // Product creation interface will be implemented next.
+          }}
+          disabled
+        >
+          <Plus size={17} aria-hidden="true" />
+          Add product
+        </Button>
+      </div>
+
+      {/* Notifications */}
+      {actionError && (
+        <Alert message={actionError} variant="error" />
+      )}
+
+      {actionSuccess && (
+        <Alert message={actionSuccess} variant="success" />
+      )}
+
+      {/* Catalogue toolbar */}
+      <section className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
+        <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-base font-semibold">
+              Product catalogue
+            </h2>
+
+            <p className="mt-1 text-xs text-(--color-text-muted)">
+              {pagination?.count ?? 0} products in the catalogue
+            </p>
+          </div>
+
+          <Button
+            variant="secondary"
+            rounded="md"
+            onClick={refreshProducts}
+            disabled={loading}
+          >
+            <RefreshCw
+              size={15}
+              className={loading ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
+            Refresh
+          </Button>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="relative">
+            <Input
+              label="Search products"
+              name="search"
+              placeholder="Search by product name..."
+              value={filters.search}
+              onChange={(event) =>
+                updateFilter("search", event.target.value)
+              }
+            />
+
+            <Search
+              size={17}
+              className="pointer-events-none absolute right-3.5 top-[2.65rem] text-(--color-text-muted)"
+              aria-hidden="true"
+            />
+          </div>
+
+          <Select
+            label="Category"
+            name="category"
+            value={filters.category}
+            onChange={(event) =>
+              updateFilter("category", event.target.value)
+            }
+          >
+            <option value="">All categories</option>
+
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            label="Product status"
+            name="status"
+            value={filters.status}
+            onChange={(event) =>
+              updateFilter("status", event.target.value)
+            }
+          >
+            <option value="all">All products</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+            <option value="archived">Archived</option>
+          </Select>
+        </div>
+
+        {hasFilters && (
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-sm font-medium text-(--color-text-muted) underline underline-offset-4 transition-colors hover:text-(--color-text)"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Product table */}
+      <section className="overflow-hidden rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface)">
+        {loading ? (
+          <LoadingState message="Loading product catalogue..." />
+        ) : error ? (
+          <div className="p-5 sm:p-6">
+            <ErrorState
+              title="Unable to load products"
+              message={error}
+            />
+
+            <div className="mt-4 flex justify-center">
+              <Button
+                variant="secondary"
+                onClick={refreshProducts}
+              >
+                Try again
+              </Button>
+            </div>
+          </div>
+        ) : products.length === 0 ? (
+          <div className="p-5 sm:p-6">
+            <EmptyState
+              title={
+                hasFilters
+                  ? "No products match your filters."
+                  : "No products have been added yet."
+              }
+            />
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left">
+                <thead className="border-b border-(--color-border) bg-(--color-surface-muted)">
+                  <tr>
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                      Product
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                      Category
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                      Variants
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                      Available stock
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                      Status
+                    </th>
+
+                    <th className="px-6 py-4 text-right text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-(--color-border)">
+                  {products.map((product) => {
+                    const image = getProductImage(product);
+
+                    const category = categories.find(
+                      (item) => item.id === product.category
+                    );
+
+                    const status = getProductStatus(product);
+
+                    return (
+                      <tr
+                        key={product.id}
+                        className="transition-colors hover:bg-(--color-surface-muted)/60"
+                      >
+                        <td className="px-6 py-4">
+                          <div className="flex min-w-56 items-center gap-3">
+                            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-(--radius-md) border border-(--color-border) bg-(--color-surface-muted)">
+                              {image ? (
+                                <img
+                                  src={image}
+                                  alt={product.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-(--color-text-muted)">
+                                  <Package size={19} />
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-(--color-text)">
+                                {product.name}
+                              </p>
+
+                              <p className="mt-1 text-xs text-(--color-text-muted)">
+                                ID: #{product.id}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-6 py-4 text-sm text-(--color-text-muted)">
+                          {category?.name ?? "Uncategorised"}
+                        </td>
+
+                        <td className="px-6 py-4 text-sm text-(--color-text)">
+                          {getVariantCount(product)}
+                        </td>
+
+                        <td className="px-6 py-4">
+                          <span className="text-sm font-medium tabular-nums">
+                            {getAvailableStock(product)}
+                          </span>
+
+                          <span className="ml-1 text-xs text-(--color-text-muted)">
+                            units
+                          </span>
+                        </td>
+
+                        <td className="px-6 py-4">
+                          <StatusBadge status={status} />
+                        </td>
+
+                        <td className="px-6 py-4">
+                          <div className="flex justify-end">
+                            <Button
+                              variant="secondary"
+                              onClick={() =>
+                                handleLifecycleChange(product)
+                              }
+                              disabled={processingId === product.id}
+                            >
+                              {processingId === product.id
+                                ? "Please wait..."
+                                : product.is_archived
+                                  ? "Restore"
+                                  : "Archive"}
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile product cards */}
+            <div className="divide-y divide-(--color-border) md:hidden">
+              {products.map((product) => {
+                const image = getProductImage(product);
+
+                const category = categories.find(
+                  (item) => item.id === product.category
+                );
+
+                const status = getProductStatus(product);
+
+                return (
+                  <article
+                    key={product.id}
+                    className="space-y-4 p-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-(--radius-md) border border-(--color-border) bg-(--color-surface-muted)">
+                        {image ? (
+                          <img
+                            src={image}
+                            alt={product.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-(--color-text-muted)">
+                            <Package size={20} />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-semibold">
+                          {product.name}
+                        </h3>
+
+                        <p className="mt-1 text-xs text-(--color-text-muted)">
+                          {category?.name ?? "Uncategorised"}
+                        </p>
+
+                        <div className="mt-2">
+                          <StatusBadge status={status} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 rounded-(--radius-md) bg-(--color-surface-muted) p-3">
+                      <div>
+                        <p className="text-xs text-(--color-text-muted)">
+                          Variants
+                        </p>
+
+                        <p className="mt-1 text-sm font-semibold">
+                          {getVariantCount(product)}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs text-(--color-text-muted)">
+                          Available stock
+                        </p>
+
+                        <p className="mt-1 text-sm font-semibold tabular-nums">
+                          {getAvailableStock(product)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Button
+                      variant="secondary"
+                      className="w-full"
+                      onClick={() =>
+                        handleLifecycleChange(product)
+                      }
+                      disabled={processingId === product.id}
+                    >
+                      {processingId === product.id
+                        ? "Please wait..."
+                        : product.is_archived
+                          ? "Restore product"
+                          : "Archive product"}
+                    </Button>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Pagination */}
+            <div className="flex flex-col gap-4 border-t border-(--color-border) px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <p className="text-xs text-(--color-text-muted)">
+                Showing{" "}
+                {pagination
+                  ? (page - 1) * PAGE_SIZE + 1
+                  : 0}
+                {"–"}
+                {pagination
+                  ? Math.min(
+                      page * PAGE_SIZE,
+                      pagination.count
+                    )
+                  : 0}
+                {" of "}
+                {pagination?.count ?? 0} products
+              </p>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setLoading(true);
+                    setPage((current) => current - 1);
+                  }}
+                  disabled={page <= 1 || loading}
+                >
+                  Previous
+                </Button>
+
+                <span className="px-2 text-xs text-(--color-text-muted) tabular-nums">
+                  {page} / {Math.max(totalPages, 1)}
+                </span>
+
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setLoading(true);
+                    setPage((current) => current + 1);
+                  }}
+                  disabled={!pagination?.next || loading}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
