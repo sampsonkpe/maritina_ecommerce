@@ -111,9 +111,26 @@ class Product(models.Model):
         db_index=True,
     )
 
+    previous_is_active = models.BooleanField(
+        null=True,
+        blank=True,
+        editable=False,
+    )
+
     created_at = models.DateTimeField(
         auto_now_add=True,
     )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(
+                    is_active=True,
+                    is_archived=True,
+                ),
+                name="product_cannot_be_active_and_archived",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         previous = None
@@ -124,34 +141,43 @@ class Product(models.Model):
             ).values(
                 "is_active",
                 "is_archived",
+                "previous_is_active",
             ).first()
 
         if previous:
-            archived_changed = (
-                self.is_archived != previous["is_archived"]
-            )
+            was_archived = previous["is_archived"]
 
-            active_changed = (
-                self.is_active != previous["is_active"]
-            )
-
-            if archived_changed and self.is_archived:
+            # Transition: Active/Inactive -> Archived
+            if not was_archived and self.is_archived:
+                self.previous_is_active = previous["is_active"]
                 self.is_active = False
 
-            elif active_changed and self.is_active:
-                self.is_archived = False
+            # Transition: Archived -> Restored
+            elif was_archived and not self.is_archived:
+                previous_active_state = previous["previous_is_active"]
 
+                # Unknown historical state defaults to inactive.
+                self.is_active = (
+                    previous_active_state
+                    if previous_active_state is not None
+                    else False
+                )
+
+                self.previous_is_active = None
+
+            # An archived product cannot be activated directly.
+            elif was_archived and self.is_archived and self.is_active:
+                raise ValidationError(
+                    "An archived product must be restored before activation."
+                )
+
+            # Maintain the archived/inactive invariant.
             elif self.is_archived:
                 self.is_active = False
-
-            elif self.is_active:
-                self.is_archived = False
 
         else:
             if self.is_archived:
                 self.is_active = False
-            elif self.is_active:
-                self.is_archived = False
 
         update_fields = kwargs.get("update_fields")
 
@@ -160,6 +186,7 @@ class Product(models.Model):
             update_fields.update({
                 "is_active",
                 "is_archived",
+                "previous_is_active",
             })
             kwargs["update_fields"] = update_fields
 

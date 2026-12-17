@@ -1,3 +1,5 @@
+# apps/checkout/services.py
+
 from datetime import timedelta
 
 from django.db import transaction

@@ -1,3 +1,5 @@
+# apps/products/tests.py
+
 from decimal import Decimal
 from unittest.mock import patch
 
