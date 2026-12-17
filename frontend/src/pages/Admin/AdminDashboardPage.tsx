@@ -313,7 +313,7 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <PageContainer maxWidth="6xl">
+    <PageContainer>
       <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <PageHeader
           title="Dashboard"
@@ -666,10 +666,13 @@ export default function AdminDashboardPage() {
                       px-5 py-4
                       transition-colors
                       hover:bg-(--color-surface-muted)
-                      sm:flex-row sm:items-center
-                      sm:justify-between
+                      sm:grid
+                      sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]
+                      sm:items-center
+                      sm:gap-6
                     "
                   >
+                    {/* Order information */}
                     <div className="min-w-0">
                       <p className="font-semibold">
                         Order #{order.id}
@@ -684,8 +687,16 @@ export default function AdminDashboardPage() {
                       </p>
                     </div>
 
-                    <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
-                      <StatusBadge status={order.status} />
+                    {/* Status and total */}
+                    <div
+                      className="
+                        flex w-full items-center justify-between gap-3
+                        sm:contents
+                      "
+                    >
+                      <div className="flex items-center sm:justify-center">
+                        <StatusBadge status={order.status} />
+                      </div>
 
                       <span className="shrink-0 text-sm font-semibold">
                         {formatCurrency(order.total_amount)}

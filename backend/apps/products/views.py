@@ -245,6 +245,11 @@ class ProductStorefrontListView(ProductListView):
     def get_queryset(self):
         return get_product_queryset(
             include_archived_images=False,
+        ).filter(
+            is_active=True,
+            is_archived=False,
+            category__is_active=True,
+            category__is_archived=False,
         )
 
 

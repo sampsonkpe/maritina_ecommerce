@@ -26,6 +26,16 @@ import ReviewList from "../../components/reviews/ReviewList";
 import ReviewForm from "../../components/reviews/ReviewForm";
 import ProductImageGallery from "../../components/products/ProductImageGallery";
 
+interface ProductRecord {
+  id: string;
+  data: Product;
+}
+
+interface ProductLoadError {
+  id: string;
+  message: string;
+}
+
 function getCartErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const responseData = error.response?.data;
@@ -57,48 +67,120 @@ export default function ProductDetailPage() {
   const { id } = useParams();
   const { addToCart } = useCart();
 
-  const [product, setProduct] = useState<Product | null>(null);
+  const [productRecord, setProductRecord] =
+    useState<ProductRecord | null>(null);
+
+  const [loadError, setLoadError] =
+    useState<ProductLoadError | null>(null);
+
   const [selectedVariant, setSelectedVariant] =
     useState<ProductVariant | null>(null);
 
   const [quantity, setQuantity] = useState("1");
 
-  const [loading, setLoading] = useState(true);
   const [addingToCart, setAddingToCart] = useState(false);
-
   const [reviewRefreshKey, setReviewRefreshKey] = useState(0);
 
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
+  const product =
+    productRecord?.id === id
+      ? productRecord?.data ?? null
+      : null;
+
+  const currentLoadError =
+    loadError && loadError.id === id ? loadError.message : "";
+
+  const validId = Boolean(id && Number.isInteger(Number(id)) && Number(id) > 0);
+
+  const loading =
+    validId && !product && !currentLoadError;
+
   useEffect(() => {
-    if (!id) return;
+    if (!id || !Number.isInteger(Number(id)) || Number(id) <= 0) {
+      return;
+    }
 
     let cancelled = false;
+    let requestInProgress = false;
+    let hasLoaded = false;
 
     const loadProduct = async () => {
+      if (requestInProgress || cancelled) {
+        return;
+      }
+
+      requestInProgress = true;
+
       try {
         const data = await productService.getProduct(Number(id));
 
-        if (!cancelled) {
-          setProduct(data);
-          setError("");
+        if (cancelled) {
+          return;
         }
+
+        hasLoaded = true;
+
+        setProductRecord({
+          id,
+          data,
+        });
+
+        setLoadError(null);
+
+        // Keep the selected variant in sync with refreshed product data.
+        setSelectedVariant((currentVariant) => {
+          if (!currentVariant) {
+            return null;
+          }
+
+          return (
+            data.variants.find(
+              (variant) => variant.id === currentVariant.id
+            ) ?? null
+          );
+        });
       } catch {
-        if (!cancelled) {
-          setError("Unable to load this product.");
+        if (!cancelled && !hasLoaded) {
+          setLoadError({
+            id,
+            message: "Unable to load this product.",
+          });
         }
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        requestInProgress = false;
       }
     };
 
+    // Initial product request.
     void loadProduct();
+
+    // Refresh product availability every 15 seconds.
+    const intervalId = window.setInterval(() => {
+      void loadProduct();
+    }, 15000);
+
+    // Refresh immediately when the customer returns to this tab.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void loadProduct();
+      }
+    };
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange
+    );
 
     return () => {
       cancelled = true;
+      window.clearInterval(intervalId);
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange
+      );
     };
   }, [id]);
 
@@ -208,6 +290,14 @@ export default function ProductDetailPage() {
     setSuccess("");
   };
 
+  if (!validId) {
+    return (
+      <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8 lg:py-24">
+        <EmptyState title="Product not found." />
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <LoadingState
@@ -220,12 +310,20 @@ export default function ProductDetailPage() {
   if (!product) {
     return (
       <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8 lg:py-24">
-        <EmptyState title="Product not found." />
+        <Alert
+          message={
+            currentLoadError || "This product could not be found."
+          }
+        />
+        <div className="mt-6">
+          <EmptyState title="Product not found." />
+        </div>
       </div>
     );
   }
 
   const parsedQuantity = Number(quantity);
+
   const canDecrease =
     Number.isInteger(parsedQuantity) &&
     parsedQuantity > 1;
@@ -655,7 +753,7 @@ export default function ProductDetailPage() {
                       text-(--color-text-muted)
                     "
                   >
-                    No variants are currently available.
+                    No variants are currently selected.
                   </p>
                 )}
 
