@@ -224,21 +224,28 @@ class ProductListView(ListAPIView):
     ]
 
     def get_queryset(self):
-        queryset = get_product_queryset(
+        return get_product_queryset(
             include_archived_images=is_admin_user(
                 self.request.user
             )
         )
 
-        if not is_admin_user(self.request.user):
-            queryset = queryset.filter(
-                is_active=True,
-                is_archived=False,
-                category__is_active=True,
-                category__is_archived=False,
-            )
 
-        return queryset
+class ProductStorefrontListView(ProductListView):
+    """
+    Public storefront catalogue.
+
+    Includes active, inactive and archived products so customers
+    can see their availability status. Purchasing restrictions
+    are enforced by the cart and checkout services.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return get_product_queryset(
+            include_archived_images=False,
+        )
 
 
 class ProductCreateView(APIView):
@@ -271,21 +278,11 @@ class ProductDetailView(APIView):
         return [IsAdminUser()]
 
     def get_queryset(self):
-        queryset = get_product_queryset(
+        return get_product_queryset(
             include_archived_images=is_admin_user(
                 self.request.user
             )
         )
-
-        if not is_admin_user(self.request.user):
-            queryset = queryset.filter(
-                is_active=True,
-                is_archived=False,
-                category__is_active=True,
-                category__is_archived=False,
-            )
-
-        return queryset
 
     def get_object(self, pk):
         return get_object_or_404(
@@ -352,11 +349,8 @@ class ProductLifecycleView(APIView):
             )
 
         product = get_object_or_404(Product, pk=pk)
-
         product = operation(product)
 
-        # Retrieve the complete product representation, including
-        # variants and images, using the existing queryset.
         product = get_product_queryset(
             include_archived_images=True,
         ).get(pk=product.pk)

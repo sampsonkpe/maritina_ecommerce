@@ -25,6 +25,11 @@ export const productService = {
     return response.data;
   },
 
+  async getStorefrontProducts(): Promise<PaginatedResponse<Product>> {
+    const response = await api.get("/products/storefront/");
+    return response.data;
+  },
+
   async getProduct(id: number | string): Promise<Product> {
     const response = await api.get(`/products/${id}/`);
     return response.data;
@@ -33,7 +38,11 @@ export const productService = {
   async createProduct(
     payload: ProductWritePayload
   ): Promise<Product> {
-    const response = await api.post("/products/create/", payload);
+    const response = await api.post(
+      "/products/create/",
+      payload
+    );
+
     return response.data;
   },
 
@@ -41,27 +50,43 @@ export const productService = {
     id: number,
     payload: ProductWritePayload
   ): Promise<Product> {
-    const response = await api.patch(`/products/${id}/`, payload);
+    const response = await api.patch(
+      `/products/${id}/`,
+      payload
+    );
+
     return response.data;
   },
 
   async activateProduct(id: number): Promise<Product> {
-    const response = await api.post(`/products/${id}/activate/`);
+    const response = await api.post(
+      `/products/${id}/activate/`
+    );
+
     return response.data;
   },
 
   async deactivateProduct(id: number): Promise<Product> {
-    const response = await api.post(`/products/${id}/deactivate/`);
+    const response = await api.post(
+      `/products/${id}/deactivate/`
+    );
+
     return response.data;
   },
 
   async archiveProduct(id: number): Promise<Product> {
-    const response = await api.post(`/products/${id}/archive/`);
+    const response = await api.post(
+      `/products/${id}/archive/`
+    );
+
     return response.data;
   },
 
   async restoreProduct(id: number): Promise<Product> {
-    const response = await api.post(`/products/${id}/restore/`);
+    const response = await api.post(
+      `/products/${id}/restore/`
+    );
+
     return response.data;
   },
 
@@ -70,7 +95,10 @@ export const productService = {
   // --------------------------------------------------
 
   async getCategories(): Promise<Category[]> {
-    const response = await api.get("/products/categories/");
+    const response = await api.get(
+      "/products/categories/"
+    );
+
     return response.data;
   },
 

@@ -30,13 +30,20 @@ class CartService:
         product = variant.product
         category = product.category
 
+        # Product or category lifecycle restrictions.
         if (
-            not variant.is_available
-            or not product.is_active
+            not product.is_active
             or product.is_archived
             or not category.is_active
             or category.is_archived
         ):
+            raise ValueError(
+                "This product is currently unavailable. "
+                "Please check back later."
+            )
+
+        # Individual variant availability.
+        if not variant.is_available:
             raise ValueError(
                 f"{product.name} ({variant.name}) "
                 "is no longer available."

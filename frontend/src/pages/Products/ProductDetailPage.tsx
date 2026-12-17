@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
-
-import {
-  HugeiconsIcon,
-} from "@hugeicons/react";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   MinusSignIcon,
   PlusSignIcon,
 } from "@hugeicons/core-free-icons";
+import axios from "axios";
 
 import type {
   Product,
@@ -28,86 +26,110 @@ import ReviewList from "../../components/reviews/ReviewList";
 import ReviewForm from "../../components/reviews/ReviewForm";
 import ProductImageGallery from "../../components/products/ProductImageGallery";
 
+function getCartErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const responseData = error.response?.data;
+
+    if (
+      responseData &&
+      typeof responseData === "object"
+    ) {
+      const data = responseData as Record<string, unknown>;
+
+      if (typeof data.error === "string") {
+        return data.error;
+      }
+
+      if (typeof data.detail === "string") {
+        return data.detail;
+      }
+
+      if (typeof data.message === "string") {
+        return data.message;
+      }
+    }
+  }
+
+  return "We couldn't add this item to your cart. Please try again.";
+}
+
 export default function ProductDetailPage() {
   const { id } = useParams();
-
   const { addToCart } = useCart();
 
-  const [product, setProduct] =
-    useState<Product | null>(null);
-
+  const [product, setProduct] = useState<Product | null>(null);
   const [selectedVariant, setSelectedVariant] =
     useState<ProductVariant | null>(null);
 
   const [quantity, setQuantity] = useState("1");
 
   const [loading, setLoading] = useState(true);
-  const [addingToCart, setAddingToCart] =
-    useState(false);
+  const [addingToCart, setAddingToCart] = useState(false);
 
-  const [reviewRefreshKey, setReviewRefreshKey] =
-    useState(0);
+  const [reviewRefreshKey, setReviewRefreshKey] = useState(0);
 
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!id) return;
+
+    let cancelled = false;
+
     const loadProduct = async () => {
-      setLoading(true);
-      setError("");
-      setSuccess("");
-      setSelectedVariant(null);
-
       try {
-        const data =
-          await productService.getProduct(id!);
+        const data = await productService.getProduct(Number(id));
 
-        setProduct(data);
-
-        const availableVariant =
-          data.variants.find(
-            (variant: ProductVariant) =>
-              variant.is_available
-          );
-
-        setSelectedVariant(
-          availableVariant ??
-            data.variants[0] ??
-            null
-        );
-      } catch (error) {
-        console.error(error);
-
-        setProduct(null);
-        setError(
-          "Unable to load this product."
-        );
+        if (!cancelled) {
+          setProduct(data);
+          setError("");
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Unable to load this product.");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    if (id) {
-      loadProduct();
-    }
+    void loadProduct();
+
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
+
+  const isProductAvailable =
+    product !== null &&
+    product.is_active &&
+    !product.is_archived;
+
+  const unavailableMessage = product?.is_archived
+    ? "This product has been archived and is no longer available."
+    : "This product is currently unavailable. Please check back later.";
 
   const handleAddToCart = async () => {
     if (addingToCart) {
       return;
     }
 
-    if (!selectedVariant) {
+    if (!isProductAvailable) {
       setError(
-        "Please select a product variant."
+        "This product is currently unavailable. Please check back later."
       );
       return;
     }
 
+    if (!selectedVariant) {
+      setError("Please select a product variant.");
+      return;
+    }
+
     if (!selectedVariant.is_available) {
-      setError(
-        "This variant is currently unavailable."
-      );
+      setError("This variant is currently unavailable.");
       return;
     }
 
@@ -121,33 +143,25 @@ export default function ProductDetailPage() {
       !Number.isInteger(parsedQuantity) ||
       parsedQuantity < 1
     ) {
-      setError(
-        "Quantity must be at least 1."
-      );
+      setError("Quantity must be at least 1.");
       return;
     }
 
     setAddingToCart(true);
 
     try {
-      await addToCart(
-        selectedVariant.id,
-        parsedQuantity
-      );
-
+      await addToCart(selectedVariant.id, parsedQuantity);
       setSuccess("Added to cart.");
-    } catch (error) {
-      console.error(error);
-      setError("Failed to add to cart.");
+    } catch (cartError) {
+      console.error("Failed to add product to cart:", cartError);
+      setError(getCartErrorMessage(cartError));
     } finally {
       setAddingToCart(false);
     }
   };
 
-  const handleVariantChange = (
-    variant: ProductVariant
-  ) => {
-    if (!variant.is_available) {
+  const handleVariantChange = (variant: ProductVariant) => {
+    if (!isProductAvailable || !variant.is_available) {
       return;
     }
 
@@ -156,9 +170,7 @@ export default function ProductDetailPage() {
     setSuccess("");
   };
 
-  const handleQuantityChange = (
-    value: string
-  ) => {
+  const handleQuantityChange = (value: string) => {
     setQuantity(value);
     setError("");
     setSuccess("");
@@ -175,9 +187,7 @@ export default function ProductDetailPage() {
       return;
     }
 
-    setQuantity(
-      String(currentQuantity - 1)
-    );
+    setQuantity(String(currentQuantity - 1));
     setError("");
     setSuccess("");
   };
@@ -193,16 +203,17 @@ export default function ProductDetailPage() {
       return;
     }
 
-    setQuantity(
-      String(currentQuantity + 1)
-    );
+    setQuantity(String(currentQuantity + 1));
     setError("");
     setSuccess("");
   };
 
   if (loading) {
     return (
-      <LoadingState message="Loading product..." fullPage />
+      <LoadingState
+        message="Loading product..."
+        fullPage
+      />
     );
   }
 
@@ -234,6 +245,14 @@ export default function ProductDetailPage() {
             lg:py-20
           "
         >
+          {/* Product availability */}
+          {!isProductAvailable && (
+            <div className="mb-8">
+              <Alert message={unavailableMessage} />
+            </div>
+          )}
+
+          {/* Action feedback */}
           {(success || error) && (
             <div className="mb-8">
               {success && (
@@ -243,9 +262,7 @@ export default function ProductDetailPage() {
                 />
               )}
 
-              {error && (
-                <Alert message={error} />
-              )}
+              {error && <Alert message={error} />}
             </div>
           )}
 
@@ -285,12 +302,17 @@ export default function ProductDetailPage() {
 
           {/* Product content */}
           <div
-            className="
+            className={`
               grid
               gap-10
               lg:grid-cols-2
               lg:gap-16
-            "
+              ${
+                !isProductAvailable
+                  ? "opacity-60 grayscale"
+                  : ""
+              }
+            `}
           >
             {/* Product gallery */}
             <div>
@@ -353,70 +375,62 @@ export default function ProductDetailPage() {
                   </div>
 
                   <div className="space-y-3">
-                    {product.variants.map(
-                      (variant) => {
-                        const isSelected =
-                          selectedVariant?.id ===
-                          variant.id;
+                    {product.variants.map((variant) => {
+                      const isSelected =
+                        selectedVariant?.id === variant.id;
 
-                        const isAvailable =
-                          variant.is_available;
+                      const isAvailable =
+                        variant.is_available &&
+                        isProductAvailable;
 
-                        return (
-                          <button
-                            key={variant.id}
-                            type="button"
-                            onClick={() =>
-                              handleVariantChange(
-                                variant
-                              )
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() =>
+                            handleVariantChange(variant)
+                          }
+                          disabled={!isAvailable}
+                          aria-pressed={isSelected}
+                          className={`
+                            flex
+                            w-full
+                            items-center
+                            justify-between
+                            gap-4
+                            rounded-(--radius-full)
+                            border
+                            px-5
+                            py-4
+                            text-left
+                            transition-colors
+                            duration-200
+                            focus-visible:outline-none
+                            focus-visible:ring-2
+                            focus-visible:ring-(--color-accent)
+                            focus-visible:ring-offset-2
+                            focus-visible:ring-offset-(--color-background)
+                            ${
+                              isSelected && isAvailable
+                                ? "border-(--color-text) bg-(--color-text) text-(--color-background)"
+                                : isAvailable
+                                  ? "border-(--color-border) hover:bg-(--color-surface-muted)"
+                                  : "cursor-not-allowed border-(--color-border) opacity-40"
                             }
-                            disabled={!isAvailable}
-                            aria-pressed={
-                              isSelected
-                            }
-                            className={`
-                              flex
-                              w-full
-                              items-center
-                              justify-between
-                              gap-4
-                              rounded-(--radius-full)
-                              border
-                              px-5
-                              py-4
-                              text-left
-                              transition-colors
-                              duration-200
-                              focus-visible:outline-none
-                              focus-visible:ring-2
-                              focus-visible:ring-(--color-accent)
-                              focus-visible:ring-offset-2
-                              focus-visible:ring-offset-(--color-background)
-                              ${
-                                isSelected
-                                  ? "border-(--color-text) bg-(--color-text) text-(--color-background)"
-                                  : isAvailable
-                                    ? "border-(--color-border) hover:bg-(--color-surface-muted)"
-                                    : "cursor-not-allowed border-(--color-border) opacity-40"
-                              }
-                            `}
-                          >
-                            <span className="font-medium">
-                              {variant.name}
-                            </span>
+                          `}
+                        >
+                          <span className="font-medium">
+                            {variant.name}
+                          </span>
 
-                            <span className="shrink-0 text-sm">
-                              {isAvailable
-                                ? formatCurrency(
-                                    variant.price
-                                  )
-                                : "Unavailable"}
-                            </span>
-                          </button>
-                        );
-                      }
-                    )}
+                          <span className="shrink-0 text-sm">
+                            {isAvailable
+                              ? formatCurrency(variant.price)
+                              : "Unavailable"}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -453,7 +467,7 @@ export default function ProductDetailPage() {
                   <button
                     type="button"
                     onClick={decreaseQuantity}
-                    disabled={!canDecrease}
+                    disabled={!isProductAvailable || !canDecrease}
                     aria-label="Decrease quantity"
                     className="
                       inline-flex
@@ -487,6 +501,7 @@ export default function ProductDetailPage() {
                     min="1"
                     step="1"
                     value={quantity}
+                    disabled={!isProductAvailable}
                     onChange={(event) =>
                       handleQuantityChange(event.target.value)
                     }
@@ -501,6 +516,7 @@ export default function ProductDetailPage() {
                       text-center
                       text-base
                       outline-none
+                      disabled:cursor-not-allowed
                       [&::-webkit-inner-spin-button]:appearance-none
                       [&::-webkit-outer-spin-button]:appearance-none
                     "
@@ -509,6 +525,7 @@ export default function ProductDetailPage() {
                   <button
                     type="button"
                     onClick={increaseQuantity}
+                    disabled={!isProductAvailable}
                     aria-label="Increase quantity"
                     className="
                       inline-flex
@@ -520,6 +537,8 @@ export default function ProductDetailPage() {
                       transition-opacity
                       duration-200
                       hover:opacity-60
+                      disabled:cursor-not-allowed
+                      disabled:opacity-30
                       focus-visible:outline-none
                       focus-visible:ring-2
                       focus-visible:ring-inset
@@ -574,9 +593,7 @@ export default function ProductDetailPage() {
                       "
                     >
                       {selectedVariant
-                        ? formatCurrency(
-                            selectedVariant.price
-                          )
+                        ? formatCurrency(selectedVariant.price)
                         : "—"}
                     </p>
                   </div>
@@ -586,6 +603,7 @@ export default function ProductDetailPage() {
                     onClick={handleAddToCart}
                     disabled={
                       addingToCart ||
+                      !isProductAvailable ||
                       !selectedVariant ||
                       !selectedVariant.is_available
                     }
@@ -613,9 +631,7 @@ export default function ProductDetailPage() {
                       focus-visible:ring-offset-(--color-background)
                     "
                   >
-                    {addingToCart
-                      ? "Adding..."
-                      : "Add to Cart"}
+                    {addingToCart ? "Adding..." : "Add to Cart"}
 
                     {!addingToCart && (
                       <ArrowRight
@@ -639,8 +655,7 @@ export default function ProductDetailPage() {
                       text-(--color-text-muted)
                     "
                   >
-                    No variants are currently
-                    available.
+                    No variants are currently available.
                   </p>
                 )}
 
@@ -651,12 +666,11 @@ export default function ProductDetailPage() {
                         mt-4
                         text-sm
                         text-(--color-text-muted)
-                    "
-                  >
-                    This variant is currently
-                    unavailable.
-                  </p>
-                )}
+                      "
+                    >
+                      This variant is currently unavailable.
+                    </p>
+                  )}
               </div>
             </div>
           </div>
@@ -678,7 +692,7 @@ export default function ProductDetailPage() {
           "
         >
           <div className="mx-auto max-w-3xl">
-            <div className="mb-10 sm:mb-12 text-center">
+            <div className="mb-10 text-center sm:mb-12">
               <p
                 className="
                   mb-4
@@ -712,8 +726,7 @@ export default function ProductDetailPage() {
                   sm:text-lg
                 "
               >
-                See what other KAHWƐ customers
-                think about this product.
+                See what other KAHWƐ customers think about this product.
               </p>
             </div>
 
@@ -726,9 +739,7 @@ export default function ProductDetailPage() {
               productId={product.id}
               variants={product.variants}
               onSuccess={() =>
-                setReviewRefreshKey(
-                  (value) => value + 1
-                )
+                setReviewRefreshKey((value) => value + 1)
               }
             />
           </div>

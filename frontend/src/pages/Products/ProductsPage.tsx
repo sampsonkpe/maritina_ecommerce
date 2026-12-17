@@ -11,7 +11,7 @@ import type { Category } from "../../types/category";
 const CATEGORY_NUMBERS: Record<string, string> = {
   "Finger Foods": "01",
   "Local Beverages": "02",
-  "Grills": "03",
+  Grills: "03",
 };
 
 export default function ProductsPage() {
@@ -29,24 +29,36 @@ export default function ProductsPage() {
       : null;
 
   useEffect(() => {
+    let cancelled = false;
+
     const loadData = async () => {
       try {
         const [productsData, categoriesData] =
           await Promise.all([
-            productService.getProducts(),
+            productService.getStorefrontProducts(),
             productService.getCategories(),
           ]);
+
+        if (cancelled) {
+          return;
+        }
 
         setProducts(productsData.results);
         setCategories(categoriesData);
       } catch (error) {
-        console.error(error);
+        console.error("Failed to load products:", error);
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    loadData();
+    void loadData();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const filteredProducts =
@@ -114,9 +126,7 @@ export default function ProductsPage() {
           <div className="flex items-center justify-center gap-10 overflow-x-auto pb-1 max-sm:justify-start max-sm:gap-3">
             <button
               type="button"
-              onClick={() =>
-                handleCategoryChange(null)
-              }
+              onClick={() => handleCategoryChange(null)}
               className={`
                 shrink-0
                 rounded-full

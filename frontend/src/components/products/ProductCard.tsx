@@ -12,11 +12,13 @@ interface Props {
 
 export default function ProductCard({ product }: Props) {
   const primaryImage =
-    product.images?.find(
-      (image) => image.is_primary
-    )?.image ??
+    product.images?.find((image) => image.is_primary)?.image ??
     product.images?.[0]?.image ??
     product.image;
+
+  const isArchived = product.is_archived;
+  const isProductAvailable =
+    product.is_active && !product.is_archived;
 
   const lowestPrice =
     product.variants?.length > 0
@@ -28,9 +30,34 @@ export default function ProductCard({ product }: Props) {
       : null;
 
   return (
-    <article className="group flex h-full flex-col overflow-hidden rounded-4xl border border-(--color-border) bg-(--color-background)">
+    <article
+      className={`
+        group
+        flex
+        h-full
+        flex-col
+        overflow-hidden
+        rounded-4xl
+        border
+        border-(--color-border)
+        bg-(--color-background)
+        ${!isProductAvailable ? "opacity-75" : ""}
+      `}
+    >
       {/* Image */}
-      <div className="aspect-square shrink-0 overflow-hidden bg-(--color-surface-muted)">
+      <div
+        className={`
+          aspect-square
+          shrink-0
+          overflow-hidden
+          bg-(--color-surface-muted)
+          ${
+            !isProductAvailable
+              ? "grayscale opacity-60"
+              : ""
+          }
+        `}
+      >
         {primaryImage ? (
           <OptimizedImage
             src={primaryImage}
@@ -67,6 +94,23 @@ export default function ProductCard({ product }: Props) {
           sm:p-7
         "
       >
+        {!isProductAvailable && (
+          <span
+            className="
+              mb-3
+              rounded-full
+              bg-(--color-surface-muted)
+              px-3
+              py-1
+              text-xs
+              font-medium
+              text-(--color-text-muted)
+            "
+          >
+            {isArchived ? "Archived" : "Currently unavailable"}
+          </span>
+        )}
+
         {/* Product name */}
         <h2
           className="

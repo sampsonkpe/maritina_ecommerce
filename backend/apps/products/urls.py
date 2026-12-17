@@ -8,6 +8,7 @@ from .views import (
     ProductCreateView,
     ProductLifecycleView,
     ProductSettingsView,
+    ProductStorefrontListView,
     InventoryStockAdjustmentView,
     LowStockVariantsView,
     InventoryAlertListView,
@@ -57,6 +58,11 @@ urlpatterns = [
         ProductLifecycleView.as_view(),
         {"action": "restore"},
         name="product-restore",
+    ),
+    path(
+        "storefront/",
+        ProductStorefrontListView.as_view(),
+        name="product-storefront",
     ),
     path("<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
     path(
