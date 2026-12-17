@@ -45,21 +45,23 @@ export const productService = {
     return response.data;
   },
 
-  async archiveProduct(id: number): Promise<Product> {
-    const response = await api.patch(`/products/${id}/`, {
-      is_active: false,
-      is_archived: true,
-    });
+  async activateProduct(id: number): Promise<Product> {
+    const response = await api.post(`/products/${id}/activate/`);
+    return response.data;
+  },
 
+  async deactivateProduct(id: number): Promise<Product> {
+    const response = await api.post(`/products/${id}/deactivate/`);
+    return response.data;
+  },
+
+  async archiveProduct(id: number): Promise<Product> {
+    const response = await api.post(`/products/${id}/archive/`);
     return response.data;
   },
 
   async restoreProduct(id: number): Promise<Product> {
-    const response = await api.patch(`/products/${id}/`, {
-      is_active: true,
-      is_archived: false,
-    });
-
+    const response = await api.post(`/products/${id}/restore/`);
     return response.data;
   },
 

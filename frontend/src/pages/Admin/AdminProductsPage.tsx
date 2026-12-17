@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Package } from "lucide-react";
+import axios from "axios";
 
 import { productService } from "../../services/productService";
-import axios from "axios";
 
 import type {
   Category,
@@ -26,6 +26,12 @@ interface ProductFilters {
   status: string;
 }
 
+type ProductLifecycleAction =
+  | "activate"
+  | "deactivate"
+  | "archive"
+  | "restore";
+
 const INITIAL_FILTERS: ProductFilters = {
   search: "",
   category: "",
@@ -36,7 +42,7 @@ const PAGE_SIZE = 10;
 
 function getProductActionError(error: unknown) {
   const fallback =
-    "We couldn't archive this product. Please try again.";
+    "We couldn't update this product. Please try again.";
 
   if (!axios.isAxiosError(error)) {
     return fallback;
@@ -50,18 +56,6 @@ function getProductActionError(error: unknown) {
 
   const response = data as Record<string, unknown>;
 
-  // Handle the backend's variant validation rule.
-  if (
-    Array.isArray(response.variants) &&
-    response.variants.length > 0
-  ) {
-    return (
-      "This product cannot be archived because it has no variants. " +
-      "Add at least one variant before archiving it."
-    );
-  }
-
-  // Handle general API validation messages.
   if (typeof response.detail === "string") {
     return response.detail;
   }
@@ -70,7 +64,6 @@ function getProductActionError(error: unknown) {
     return response.message;
   }
 
-  // Handle field-level validation errors.
   const messages = Object.values(response).flatMap((value) =>
     Array.isArray(value)
       ? value.filter(
@@ -108,9 +101,7 @@ function ProductStatus({ product }: { product: Product }) {
   };
 
   return (
-    <span
-      className={`text-sm font-medium ${styles[status]}`}
-    >
+    <span className={`text-sm font-medium ${styles[status]}`}>
       {labels[status]}
     </span>
   );
@@ -269,38 +260,63 @@ export default function AdminProductsPage() {
     setActionSuccess("");
   };
 
-  // Archive or restore a product.
-  const handleLifecycleChange = async (product: Product) => {
-    const isArchived = product.is_archived;
+  // Activate, deactivate, archive or restore a product.
+  const handleLifecycleChange = async (
+    product: Product,
+    action: ProductLifecycleAction
+  ) => {
+    const actionDetails = {
+      activate: {
+        label: "activate",
+        success: "has been activated.",
+        confirm: `Activate "${product.name}"?`,
+        execute: productService.activateProduct,
+      },
+      deactivate: {
+        label: "deactivate",
+        success: "has been deactivated.",
+        confirm: `Deactivate "${product.name}"?`,
+        execute: productService.deactivateProduct,
+      },
+      archive: {
+        label: "archive",
+        success: "has been archived.",
+        confirm: `Archive "${product.name}"?`,
+        execute: productService.archiveProduct,
+      },
+      restore: {
+        label: "restore",
+        success: "has been restored.",
+        confirm: `Restore "${product.name}"?`,
+        execute: productService.restoreProduct,
+      },
+    } satisfies Record<
+      ProductLifecycleAction,
+      {
+        label: string;
+        success: string;
+        confirm: string;
+        execute: (id: number) => Promise<Product>;
+      }
+    >;
 
-    const confirmed = window.confirm(
-      isArchived
-        ? `Restore "${product.name}"?`
-        : `Archive "${product.name}"?`
-    );
+    const selectedAction = actionDetails[action];
 
-    if (!confirmed) return;
+    if (!window.confirm(selectedAction.confirm)) {
+      return;
+    }
 
     setProcessingId(product.id);
     setActionError("");
     setActionSuccess("");
 
     try {
-      if (isArchived) {
-        await productService.restoreProduct(product.id);
+      await selectedAction.execute(product.id);
 
-        setActionSuccess(
-          `${product.name} has been restored.`
-        );
-      } else {
-        await productService.archiveProduct(product.id);
+      setActionSuccess(
+        `${product.name} ${selectedAction.success}`
+      );
 
-        setActionSuccess(
-          `${product.name} has been archived.`
-        );
-      }
-
-      // Reload the current catalogue view after the action.
       setLoading(true);
 
       const data = await loadProducts();
@@ -309,11 +325,12 @@ export default function AdminProductsPage() {
       setPagination(data);
       setError("");
     } catch (error) {
-      console.error("Product lifecycle action failed:", error);
-
-      setActionError(
-        getProductActionError(error)
+      console.error(
+        `Product ${selectedAction.label} action failed:`,
+        error
       );
+
+      setActionError(getProductActionError(error));
     } finally {
       setLoading(false);
       setProcessingId(null);
@@ -443,6 +460,7 @@ export default function AdminProductsPage() {
                 variant="secondary"
                 onClick={() => {
                   setLoading(true);
+
                   loadProducts()
                     .then((data) => {
                       setProducts(data.results);
@@ -454,6 +472,7 @@ export default function AdminProductsPage() {
                         "Failed to reload products:",
                         error
                       );
+
                       setError(
                         "We couldn't load the product catalogue. Please try again."
                       );
@@ -572,20 +591,71 @@ export default function AdminProductsPage() {
                         </td>
 
                         <td className="px-6 py-4">
-                          <div className="flex justify-end">
-                            <Button
-                              variant="secondary"
-                              onClick={() =>
-                                handleLifecycleChange(product)
-                              }
-                              disabled={processingId === product.id}
-                            >
-                              {processingId === product.id
-                                ? "Please wait..."
-                                : product.is_archived
-                                  ? "Restore"
-                                  : "Archive"}
-                            </Button>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {processingId === product.id ? (
+                              <Button
+                                variant="secondary"
+                                disabled
+                              >
+                                Please wait...
+                              </Button>
+                            ) : (
+                              <>
+                                {product.is_archived ? (
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() =>
+                                      handleLifecycleChange(
+                                        product,
+                                        "restore"
+                                      )
+                                    }
+                                  >
+                                    Restore
+                                  </Button>
+                                ) : (
+                                  <>
+                                    {product.is_active ? (
+                                      <Button
+                                        variant="secondary"
+                                        onClick={() =>
+                                          handleLifecycleChange(
+                                            product,
+                                            "deactivate"
+                                          )
+                                        }
+                                      >
+                                        Deactivate
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        variant="secondary"
+                                        onClick={() =>
+                                          handleLifecycleChange(
+                                            product,
+                                            "activate"
+                                          )
+                                        }
+                                      >
+                                        Activate
+                                      </Button>
+                                    )}
+
+                                    <Button
+                                      variant="secondary"
+                                      onClick={() =>
+                                        handleLifecycleChange(
+                                          product,
+                                          "archive"
+                                        )
+                                      }
+                                    >
+                                      Archive
+                                    </Button>
+                                  </>
+                                )}
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -661,20 +731,60 @@ export default function AdminProductsPage() {
                       </div>
                     </div>
 
-                    <Button
-                      variant="secondary"
-                      className="w-full"
-                      onClick={() =>
-                        handleLifecycleChange(product)
-                      }
-                      disabled={processingId === product.id}
-                    >
-                      {processingId === product.id
-                        ? "Please wait..."
-                        : product.is_archived
-                          ? "Restore product"
-                          : "Archive product"}
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                      {processingId === product.id ? (
+                        <Button
+                          variant="secondary"
+                          className="col-span-2"
+                          disabled
+                        >
+                          Please wait...
+                        </Button>
+                      ) : product.is_archived ? (
+                        <Button
+                          variant="secondary"
+                          className="col-span-2"
+                          onClick={() =>
+                            handleLifecycleChange(
+                              product,
+                              "restore"
+                            )
+                          }
+                        >
+                          Restore product
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            variant="secondary"
+                            onClick={() =>
+                              handleLifecycleChange(
+                                product,
+                                product.is_active
+                                  ? "deactivate"
+                                  : "activate"
+                              )
+                            }
+                          >
+                            {product.is_active
+                              ? "Deactivate"
+                              : "Activate"}
+                          </Button>
+
+                          <Button
+                            variant="secondary"
+                            onClick={() =>
+                              handleLifecycleChange(
+                                product,
+                                "archive"
+                              )
+                            }
+                          >
+                            Archive
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </article>
                 );
               })}

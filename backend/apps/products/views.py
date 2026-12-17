@@ -332,6 +332,41 @@ class ProductDetailView(APIView):
         )
 
 
+class ProductLifecycleView(APIView):
+    permission_classes = [IsAdminUser]
+
+    lifecycle_operations = {
+        "activate": ProductService.activate_product,
+        "deactivate": ProductService.deactivate_product,
+        "archive": ProductService.archive_product,
+        "restore": ProductService.restore_product,
+    }
+
+    def post(self, request, pk, action):
+        operation = self.lifecycle_operations.get(action)
+
+        if operation is None:
+            return Response(
+                {"detail": "Invalid product lifecycle operation."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        product = get_object_or_404(Product, pk=pk)
+
+        product = operation(product)
+
+        # Retrieve the complete product representation, including
+        # variants and images, using the existing queryset.
+        product = get_product_queryset(
+            include_archived_images=True,
+        ).get(pk=product.pk)
+
+        return Response(
+            ProductSerializer(product).data,
+            status=status.HTTP_200_OK,
+        )
+
+
 class ProductSettingsView(APIView):
     permission_classes = [IsAdminUser]
 

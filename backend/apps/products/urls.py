@@ -6,6 +6,7 @@ from .views import (
     ProductDetailView,
     ProductListView,
     ProductCreateView,
+    ProductLifecycleView,
     ProductSettingsView,
     InventoryStockAdjustmentView,
     LowStockVariantsView,
@@ -33,6 +34,30 @@ urlpatterns = [
         name="category-detail",
     ),
     path("create/", ProductCreateView.as_view(), name="product-create"),
+    path(
+        "<int:pk>/activate/",
+        ProductLifecycleView.as_view(),
+        {"action": "activate"},
+        name="product-activate",
+    ),
+    path(
+        "<int:pk>/deactivate/",
+        ProductLifecycleView.as_view(),
+        {"action": "deactivate"},
+        name="product-deactivate",
+    ),
+    path(
+        "<int:pk>/archive/",
+        ProductLifecycleView.as_view(),
+        {"action": "archive"},
+        name="product-archive",
+    ),
+    path(
+        "<int:pk>/restore/",
+        ProductLifecycleView.as_view(),
+        {"action": "restore"},
+        name="product-restore",
+    ),
     path("<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
     path(
         "<int:product_pk>/images/",
