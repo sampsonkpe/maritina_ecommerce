@@ -388,25 +388,24 @@ class ProductServiceTests(TestCase):
         self.assertEqual(updated_product.name, "Special Jollof Rice")
 
     def test_product_can_be_archived_through_service(self):
-        updated_product = ProductService.update_product(
+        updated_product = ProductService.archive_product(
             self.product,
-            {"is_archived": True},
         )
 
         self.assertTrue(updated_product.is_archived)
         self.assertFalse(updated_product.is_active)
+        self.assertTrue(updated_product.previous_is_active)
+
 
     def test_archived_product_can_be_restored(self):
-        self.product.is_archived = True
-        self.product.save()
+        ProductService.archive_product(self.product)
 
-        updated_product = ProductService.update_product(
+        updated_product = ProductService.restore_product(
             self.product,
-            {"is_archived": False},
         )
 
         self.assertFalse(updated_product.is_archived)
-        self.assertFalse(updated_product.is_active)
+        self.assertTrue(updated_product.is_active)
 
     def test_archived_product_can_remain_in_archived_category(self):
         self.product.is_archived = True

@@ -140,16 +140,128 @@ class ProductService:
                 "category": "Select an active category."
             })
 
+    
+    @staticmethod
+    @transaction.atomic
+    def activate_product(product):
+        product = Product.objects.select_for_update().select_related(
+            "category",
+        ).get(pk=product.pk)
+
+        if product.is_archived:
+            raise ValidationError(
+                "Restore an archived product before activating it."
+            )
+
+        if product.is_active:
+            raise ValidationError(
+                "This product is already active."
+            )
+
+        ProductService.validate_category(product.category)
+
+        if not product.variants.exists():
+            raise ValidationError({
+                "variants": "A product must have at least one variant."
+            })
+
+        product.is_active = True
+        product.save(update_fields=["is_active"])
+
+        return product
+
+    @staticmethod
+    @transaction.atomic
+    def deactivate_product(product):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        if product.is_archived:
+            raise ValidationError(
+                "Restore an archived product before deactivating it."
+            )
+
+        if not product.is_active:
+            raise ValidationError(
+                "This product is already inactive."
+            )
+
+        product.is_active = False
+        product.save(update_fields=["is_active"])
+
+        return product
+
+    @staticmethod
+    @transaction.atomic
+    def archive_product(product):
+        product = Product.objects.select_for_update().get(
+            pk=product.pk,
+        )
+
+        if product.is_archived:
+            raise ValidationError(
+                "This product is already archived."
+            )
+
+        product.is_archived = True
+        product.save(update_fields=["is_archived"])
+
+        return product
+
+    @staticmethod
+    @transaction.atomic
+    def restore_product(product):
+        product = Product.objects.select_for_update().select_related(
+            "category",
+        ).get(pk=product.pk)
+
+        if not product.is_archived:
+            raise ValidationError(
+                "This product is not archived."
+            )
+
+        # Only products that were previously active need an active
+        # category and at least one variant to be restored.
+        if product.previous_is_active is True:
+            ProductService.validate_category(product.category)
+
+            if not product.variants.exists():
+                raise ValidationError({
+                    "variants": (
+                        "Add at least one variant before restoring "
+                        "this product to Active."
+                    )
+                })
+
+        product.is_archived = False
+        product.save(update_fields=["is_archived"])
+
+        return product
+    
+
     @staticmethod
     @transaction.atomic
     def create_product(validated_data):
         validated_data = validated_data.copy()
+
+        if {
+            "is_active",
+            "is_archived",
+            "previous_is_active",
+        } & validated_data.keys():
+            raise ValidationError({
+                "status": (
+                    "Product lifecycle must be managed "
+                    "through the dedicated lifecycle operations."
+                )
+            })
+
         variants_data = validated_data.pop("variants", [])
 
         category = validated_data.get("category")
-        is_archived = validated_data.get("is_archived", False)
 
-        ProductService.validate_category(category, is_archived)
+        ProductService.validate_category(category)
 
         if not variants_data:
             raise ValidationError({
@@ -174,22 +286,22 @@ class ProductService:
         validated_data = validated_data.copy()
         variants_data = validated_data.pop("variants", None)
 
+        if {"is_active", "is_archived"} & validated_data.keys():
+            raise ValidationError({
+                "status": (
+                    "Product lifecycle changes must use the "
+                    "dedicated lifecycle operations."
+                )
+            })
+
         category = validated_data.get(
             "category",
             product.category,
         )
-        is_archived = validated_data.get(
-            "is_archived",
-            product.is_archived,
-        )
-        is_active = validated_data.get(
-            "is_active",
-            product.is_active,
-        )
 
         ProductService.validate_category(
             category,
-            is_archived or not is_active,
+            product.is_archived or not product.is_active,
         )
 
         for field, value in validated_data.items():

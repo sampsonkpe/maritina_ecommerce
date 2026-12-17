@@ -190,6 +190,7 @@ class ProductVariantInputSerializer(serializers.ModelSerializer):
         return attrs
 
 
+
 class ProductSerializer(serializers.ModelSerializer):
     images = ProductImageSerializer(
         many=True,
@@ -219,36 +220,27 @@ class ProductSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
+            "is_active",
+            "is_archived",
             "created_at",
             "images",
         ]
 
     def validate(self, attrs):
-        is_active = attrs.get(
-            "is_active",
-            self.instance.is_active if self.instance else True,
-        )
-        is_archived = attrs.get(
-            "is_archived",
-            self.instance.is_archived if self.instance else False,
-        )
-
-        if is_archived:
-            attrs["is_active"] = False
-        elif is_active:
-            attrs["is_archived"] = False
-
         category = attrs.get(
             "category",
             self.instance.category if self.instance else None,
         )
 
-        final_is_archived = attrs.get(
-            "is_archived",
-            self.instance.is_archived if self.instance else False,
+        # Archived products can retain their existing category,
+        # even if that category has subsequently been archived.
+        is_archived = (
+            self.instance.is_archived
+            if self.instance
+            else False
         )
 
-        if category and not final_is_archived:
+        if category and not is_archived:
             if category.is_archived or not category.is_active:
                 raise serializers.ValidationError({
                     "category": (
