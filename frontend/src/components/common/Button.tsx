@@ -8,14 +8,12 @@ interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
   variant?: "primary" | "secondary" | "tertiary";
-  rounded?: "md" | "2xl" | "full";
   to?: string;
 }
 
 export default function Button({
   children,
   variant = "primary",
-  rounded = "md",
   className = "",
   type = "button",
   to,
@@ -27,6 +25,7 @@ export default function Button({
     items-center
     justify-center
     gap-2
+    rounded-(--radius-full)
     px-5
     py-2.5
     text-sm
@@ -44,19 +43,12 @@ export default function Button({
     disabled:opacity-50
   `;
 
-  const roundedClasses = {
-    md: "rounded-(--radius-md)",
-    "2xl": "rounded-(--radius-xl)",
-    full: "rounded-(--radius-full)",
-  };
-
   const variantClasses = {
     primary: `
       bg-(--color-accent)
       text-(--color-accent-foreground)
       hover:bg-(--color-accent-hover)
     `,
-
     secondary: `
       border
       border-(--color-border)
@@ -64,7 +56,6 @@ export default function Button({
       text-(--color-text)
       hover:bg-(--color-surface-muted)
     `,
-
     tertiary: `
       bg-transparent
       text-(--color-text)
@@ -74,17 +65,13 @@ export default function Button({
 
   const classes = `
     ${baseClasses}
-    ${roundedClasses[rounded]}
     ${variantClasses[variant]}
     ${className}
   `;
 
   if (to) {
     return (
-      <Link
-        to={to}
-        className={classes}
-      >
+      <Link to={to} className={classes}>
         {children}
       </Link>
     );

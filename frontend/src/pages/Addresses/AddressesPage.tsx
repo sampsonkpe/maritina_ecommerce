@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
 import {
-  Check,
   Pencil,
   Plus,
   Trash2,
@@ -464,11 +463,6 @@ export default function AddressesPage() {
                                   text-green-500
                                 "
                               >
-                                <Check
-                                  size={13}
-                                  strokeWidth={2}
-                                  aria-hidden="true"
-                                />
 
                                 Default
                               </span>
@@ -525,12 +519,6 @@ export default function AddressesPage() {
                               disabled:opacity-40
                             "
                           >
-                            <Check
-                              size={16}
-                              strokeWidth={1.8}
-                              aria-hidden="true"
-                            />
-
                             {isActing
                               ? "Updating..."
                               : "Set Default"}

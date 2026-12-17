@@ -1,3 +1,5 @@
+# backend/apps/products/views.py
+
 from django.db.models import (
     Prefetch,
     F,

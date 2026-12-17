@@ -1,3 +1,5 @@
+# backend/apps/products/services.py
+
 import logging
 
 from django.db import transaction

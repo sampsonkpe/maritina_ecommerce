@@ -16,6 +16,7 @@ import { formatCurrency } from "../../utils/currency";
 
 import LoadingState from "../../components/common/LoadingState";
 import Alert from "../../components/common/Alert";
+import Button from "../../components/common/Button";
 
 export default function CartPage() {
   const navigate = useNavigate();
@@ -646,46 +647,19 @@ export default function CartPage() {
                     </p>
                   </div>
 
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    className="group shrink-0 sm:px-6"
                     onClick={() => navigate("/checkout")}
-                    className="
-                      group
-                      inline-flex
-                      shrink-0
-                      items-center
-                      gap-2
-                      rounded-(--radius-full)
-                      border
-                      border-(--color-border)
-                      px-4
-                      py-3
-                      text-sm
-                      font-medium
-                      transition-colors
-                      hover:bg-(--color-surface-muted)
-                      focus-visible:outline-none
-                      focus-visible:ring-2
-                      focus-visible:ring-(--color-accent)
-                      focus-visible:ring-offset-2
-                      focus-visible:ring-offset-(--color-background)
-                      sm:px-6
-                    "
                   >
-                    <span>
-                      Continue to Checkout
-                    </span>
+                    <span>Continue to Checkout</span>
 
                     <ArrowRight
                       size={18}
                       aria-hidden="true"
-                      className="
-                        transition-transform
-                        duration-300
-                        group-hover:translate-x-1
-                      "
+                      className="transition-transform duration-300 group-hover:translate-x-1"
                     />
-                  </button>
+                  </Button>
                 </div>
               </div>
             </>

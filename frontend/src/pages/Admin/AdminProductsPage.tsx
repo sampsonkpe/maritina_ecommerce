@@ -1,14 +1,18 @@
+// frontend/src/pages/Admin/AdminProductsPage.tsx
+
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Package } from "lucide-react";
+import { Plus, Package, Pencil } from "lucide-react";
 import axios from "axios";
 
 import { productService } from "../../services/productService";
+import ProductForm from "../../components/admin/ProductForm";
 
 import type {
   Category,
   PaginatedResponse,
   Product,
   ProductListParams,
+  ProductWritePayload,
 } from "../../types/product";
 
 import Button from "../../components/common/Button";
@@ -40,9 +44,9 @@ const INITIAL_FILTERS: ProductFilters = {
 
 const PAGE_SIZE = 10;
 
-function getProductActionError(error: unknown) {
+function getProductActionError(error: unknown): string {
   const fallback =
-    "We couldn't update this product. Please try again.";
+    "We couldn't save this product. Please try again.";
 
   if (!axios.isAxiosError(error)) {
     return fallback;
@@ -50,12 +54,21 @@ function getProductActionError(error: unknown) {
 
   const data = error.response?.data;
 
-  if (!data || typeof data !== "object") {
+  if (!data) {
+    return fallback;
+  }
+
+  if (typeof data === "string") {
+    return data;
+  }
+
+  if (typeof data !== "object") {
     return fallback;
   }
 
   const response = data as Record<string, unknown>;
 
+  // Prefer the backend's general error message.
   if (typeof response.detail === "string") {
     return response.detail;
   }
@@ -64,18 +77,27 @@ function getProductActionError(error: unknown) {
     return response.message;
   }
 
-  const messages = Object.values(response).flatMap((value) =>
-    Array.isArray(value)
-      ? value.filter(
-          (item): item is string => typeof item === "string"
-        )
-      : typeof value === "string"
-        ? [value]
-        : []
-  );
+  // Extract field-level and nested DRF validation errors.
+  const extractMessages = (value: unknown): string[] => {
+    if (typeof value === "string") {
+      return [value];
+    }
+
+    if (Array.isArray(value)) {
+      return value.flatMap(extractMessages);
+    }
+
+    if (value && typeof value === "object") {
+      return Object.values(value).flatMap(extractMessages);
+    }
+
+    return [];
+  };
+
+  const messages = extractMessages(response);
 
   return messages.length > 0
-    ? messages.join(" ")
+    ? [...new Set(messages)].join(" ")
     : fallback;
 }
 
@@ -155,6 +177,16 @@ export default function AdminProductsPage() {
   const [processingId, setProcessingId] = useState<number | null>(
     null
   );
+
+  const [formMode, setFormMode] = useState<
+    "create" | "edit" | null
+  >(null);
+
+  const [editingProduct, setEditingProduct] =
+    useState<Product | null>(null);
+
+  const [formSubmitting, setFormSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
 
   // Build API parameters from the current filters and page.
   const loadProducts = useCallback(async () => {
@@ -260,6 +292,103 @@ export default function AdminProductsPage() {
     setActionSuccess("");
   };
 
+  // Open the product creation form.
+  const handleCreateProduct = () => {
+    setEditingProduct(null);
+    setFormMode("create");
+    setFormError("");
+    setActionError("");
+    setActionSuccess("");
+  };
+
+  // Open the product editing form.
+  const handleEditProduct = (product: Product) => {
+    setEditingProduct(product);
+    setFormMode("edit");
+    setFormError("");
+    setActionError("");
+    setActionSuccess("");
+  };
+
+  // Close the product form.
+  const handleCancelProductForm = () => {
+    if (formSubmitting) return;
+
+    setFormMode(null);
+    setEditingProduct(null);
+    setFormError("");
+  };
+
+  // Create or update a product.
+  const handleProductSubmit = async (
+    payload: ProductWritePayload
+  ) => {
+    if (!formMode) return;
+
+    setFormSubmitting(true);
+    setFormError("");
+
+    try {
+      if (formMode === "create") {
+        await productService.createProduct(payload);
+
+        setActionSuccess(
+          `${payload.name} has been created successfully.`
+        );
+      } else {
+        if (!editingProduct) return;
+
+        await productService.updateProduct(
+          editingProduct.id,
+          payload
+        );
+
+        setActionSuccess(
+          `${payload.name} has been updated successfully.`
+        );
+      }
+
+      // The save succeeded. Close the form independently
+      // of the subsequent catalogue refresh.
+      setFormMode(null);
+      setEditingProduct(null);
+      setActionError("");
+      setError("");
+      setLoading(true);
+
+      // New products should appear on the first page.
+      if (formMode === "create" && page !== 1) {
+        setPage(1);
+        return;
+      }
+
+      // Refresh the catalogue without treating a refresh
+      // failure as a failed product save.
+      try {
+        const data = await loadProducts();
+
+        setProducts(data.results);
+        setPagination(data);
+      } catch (refreshError) {
+        console.error(
+          "Product saved, but catalogue refresh failed:",
+          refreshError
+        );
+
+        setError(
+          "The product was saved, but the catalogue couldn't be refreshed. Please try again."
+        );
+      }
+    } catch (error) {
+      console.error("Product save failed:", error);
+
+      setFormError(getProductActionError(error));
+    } finally {
+      setFormSubmitting(false);
+      setLoading(false);
+    }
+  };
+
   // Activate, deactivate, archive or restore a product.
   const handleLifecycleChange = async (
     product: Product,
@@ -361,10 +490,8 @@ export default function AdminProductsPage() {
         </div>
 
         <Button
-          onClick={() => {
-            // Product creation interface will be implemented next.
-          }}
-          disabled
+          onClick={handleCreateProduct}
+          disabled={formSubmitting}
         >
           <Plus size={17} aria-hidden="true" />
           Add product
@@ -378,6 +505,35 @@ export default function AdminProductsPage() {
 
       {actionSuccess && (
         <Alert message={actionSuccess} variant="success" />
+      )}
+
+      {/* Product creation and editing */}
+      {formMode && (
+        <section className="rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-5 sm:p-6">
+          <div className="mb-6">
+            <h2 className="text-xl font-semibold tracking-tight">
+              {formMode === "create"
+                ? "Add a new product"
+                : "Edit product"}
+            </h2>
+
+            <p className="mt-2 text-sm text-(--color-text-muted)">
+              {formMode === "create"
+                ? "Add a product to your catalogue."
+                : `Update the details for ${editingProduct?.name}.`}
+            </p>
+          </div>
+
+          <ProductForm
+            key={editingProduct?.id ?? "new-product"}
+            categories={categories}
+            product={editingProduct}
+            submitting={formSubmitting}
+            submitError={formError}
+            onSubmit={handleProductSubmit}
+            onCancel={handleCancelProductForm}
+          />
+        </section>
       )}
 
       {/* Catalogue toolbar */}
@@ -601,6 +757,23 @@ export default function AdminProductsPage() {
                               </Button>
                             ) : (
                               <>
+                                <Button
+                                  variant="secondary"
+                                  onClick={() =>
+                                    handleEditProduct(product)
+                                  }
+                                  disabled={
+                                    processingId !== null ||
+                                    formSubmitting
+                                  }
+                                >
+                                  <Pencil
+                                    size={15}
+                                    aria-hidden="true"
+                                  />
+                                  Edit
+                                </Button>
+
                                 {product.is_archived ? (
                                   <Button
                                     variant="secondary"
@@ -740,48 +913,70 @@ export default function AdminProductsPage() {
                         >
                           Please wait...
                         </Button>
-                      ) : product.is_archived ? (
-                        <Button
-                          variant="secondary"
-                          className="col-span-2"
-                          onClick={() =>
-                            handleLifecycleChange(
-                              product,
-                              "restore"
-                            )
-                          }
-                        >
-                          Restore product
-                        </Button>
                       ) : (
                         <>
                           <Button
                             variant="secondary"
+                            className="col-span-2"
                             onClick={() =>
-                              handleLifecycleChange(
-                                product,
-                                product.is_active
-                                  ? "deactivate"
-                                  : "activate"
-                              )
+                              handleEditProduct(product)
+                            }
+                            disabled={
+                              processingId !== null ||
+                              formSubmitting
                             }
                           >
-                            {product.is_active
-                              ? "Deactivate"
-                              : "Activate"}
+                            <Pencil
+                              size={15}
+                              aria-hidden="true"
+                            />
+                            Edit product
                           </Button>
 
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              handleLifecycleChange(
-                                product,
-                                "archive"
-                              )
-                            }
-                          >
-                            Archive
-                          </Button>
+                          {product.is_archived ? (
+                            <Button
+                              variant="secondary"
+                              className="col-span-2"
+                              onClick={() =>
+                                handleLifecycleChange(
+                                  product,
+                                  "restore"
+                                )
+                              }
+                            >
+                              Restore product
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  handleLifecycleChange(
+                                    product,
+                                    product.is_active
+                                      ? "deactivate"
+                                      : "activate"
+                                  )
+                                }
+                              >
+                                {product.is_active
+                                  ? "Deactivate"
+                                  : "Activate"}
+                              </Button>
+
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  handleLifecycleChange(
+                                    product,
+                                    "archive"
+                                  )
+                                }
+                              >
+                                Archive
+                              </Button>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
