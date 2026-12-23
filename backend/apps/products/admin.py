@@ -2,10 +2,7 @@ from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-import cloudinary
-import cloudinary.uploader
-
-from maritina_ecommerce.cloudinary_config import configure_cloudinary
+from apps.common.cloudinary import upload_image
 
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
@@ -77,13 +74,10 @@ class CategoryAdmin(admin.ModelAdmin):
         uploaded_file = form.cleaned_data.get("image_upload")
 
         if uploaded_file:
-            configure_cloudinary()
-
             try:
-                result = cloudinary.uploader.upload(
+                obj.image = upload_image(
                     uploaded_file,
                     folder="kahwe/categories",
-                    resource_type="image",
                     transformation=[
                         {
                             "width": 800,
@@ -93,8 +87,6 @@ class CategoryAdmin(admin.ModelAdmin):
                         }
                     ],
                 )
-
-                obj.image = result["secure_url"]
 
             except Exception as error:
                 raise ValidationError(
@@ -284,16 +276,11 @@ class ProductImageAdmin(admin.ModelAdmin):
         uploaded_file = form.cleaned_data.get("image_upload")
 
         if uploaded_file:
-            configure_cloudinary()
-
             try:
-                result = cloudinary.uploader.upload(
+                obj.image = upload_image(
                     uploaded_file,
                     folder="kahwe/products",
-                    resource_type="image",
                 )
-
-                obj.image = result["secure_url"]
 
             except Exception as error:
                 raise ValidationError(

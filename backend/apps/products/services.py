@@ -5,8 +5,7 @@ import logging
 from django.db import transaction
 from django.conf import settings
 from django.core.mail import send_mail
-from cloudinary import uploader
-from maritina_ecommerce.cloudinary_config import configure_cloudinary
+from apps.common.cloudinary import upload_image as cloudinary_upload_image
 from rest_framework.exceptions import ValidationError
 from django.utils import timezone
 
@@ -469,6 +468,7 @@ class CategoryService:
         return category
 
 
+
 class ProductImageService:
 
     @staticmethod
@@ -483,9 +483,7 @@ class ProductImageService:
             pk=product.pk,
         )
 
-        configure_cloudinary()
-
-        upload_result = uploader.upload(
+        image_url = cloudinary_upload_image(
             image,
             folder="kahwe/products",
         )
@@ -499,7 +497,7 @@ class ProductImageService:
 
         product_image = ProductImage.objects.create(
             product=product,
-            image=upload_result["secure_url"],
+            image=image_url,
             is_primary=is_primary,
             display_order=display_order,
         )

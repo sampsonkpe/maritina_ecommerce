@@ -1,12 +1,7 @@
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 
-import cloudinary
-import cloudinary.uploader
-
-from maritina_ecommerce.cloudinary_config import (
-    configure_cloudinary,
-)
+from apps.common.cloudinary import upload_image
 
 from .forms import SiteImageAdminForm
 from .models import SiteImage
@@ -37,16 +32,11 @@ class SiteImageAdmin(admin.ModelAdmin):
         )
 
         if uploaded_file:
-            configure_cloudinary()
-
             try:
-                result = cloudinary.uploader.upload(
+                obj.image = upload_image(
                     uploaded_file,
                     folder="kahwe/site",
-                    resource_type="image",
                 )
-
-                obj.image = result["secure_url"]
 
             except Exception as error:
                 raise ValidationError(

@@ -1476,12 +1476,8 @@ class ProductImageAPITests(APITestCase):
         )
 
         with patch(
-            "apps.products.services.configure_cloudinary"
-        ), patch(
-            "apps.products.services.uploader.upload",
-            return_value={
-                "secure_url": "https://res.cloudinary.com/test/product.png"
-            },
+            "apps.products.services.cloudinary_upload_image",
+            return_value="https://res.cloudinary.com/test/product.png",
         ):
             response = self.client.post(
                 self.upload_url,
