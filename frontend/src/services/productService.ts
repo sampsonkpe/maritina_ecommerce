@@ -25,10 +25,45 @@ export const productService = {
     return response.data;
   },
 
-  async getStorefrontProducts(): Promise<PaginatedResponse<Product>> {
-    const response = await api.get("/products/storefront/");
-    return response.data;
-  },
+  
+async getStorefrontProducts(): Promise<PaginatedResponse<Product>> {
+  const pageSize = 100;
+  let page = 1;
+
+  const allProducts: Product[] = [];
+  let firstResponse: PaginatedResponse<Product> | null = null;
+
+  while (true) {
+    const response = await api.get("/products/storefront/", {
+      params: {
+        page,
+        page_size: pageSize,
+      },
+    });
+
+    const data: PaginatedResponse<Product> = response.data;
+
+    if (!firstResponse) {
+      firstResponse = data;
+    }
+
+    allProducts.push(...data.results);
+
+    if (!data.next) {
+      break;
+    }
+
+    page += 1;
+  }
+
+  return {
+    ...firstResponse!,
+    count: allProducts.length,
+    next: null,
+    previous: null,
+    results: allProducts,
+  };
+},
 
   async getProduct(id: number | string): Promise<Product> {
     const response = await api.get(`/products/${id}/`);
