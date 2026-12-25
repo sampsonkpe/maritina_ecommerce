@@ -144,7 +144,7 @@ export default function App() {
 
           {/* Implemented admin pages */}
           <Route path="orders" element={<AdminOrdersPage />} />
-          <Route path="products" element={<AdminProductsPage />} />
+          <Route path="catalogue" element={<AdminProductsPage />} />
 
           {/* Temporary redirects until these pages are implemented */}
           <Route path="inventory" element={<Navigate to="/admin/orders" replace />} />

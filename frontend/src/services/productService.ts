@@ -25,7 +25,38 @@ export const productService = {
     return response.data;
   },
 
-  
+async getCatalogueProducts(
+  params: ProductListParams = {}
+): Promise<PaginatedResponse<Product>> {
+  const response = await api.get("/products/catalogue/", {
+    params,
+  });
+
+  return response.data;
+},
+
+async getCatalogueProduct(
+  id: number | string
+): Promise<Product> {
+  const response = await api.get(
+    `/products/catalogue/${id}/`
+  );
+
+  return response.data;
+},
+
+async updateCatalogueProduct(
+  id: number,
+  payload: ProductWritePayload
+): Promise<Product> {
+  const response = await api.patch(
+    `/products/catalogue/${id}/`,
+    payload
+  );
+
+  return response.data;
+},
+
 async getStorefrontProducts(): Promise<PaginatedResponse<Product>> {
   const pageSize = 100;
   let page = 1;

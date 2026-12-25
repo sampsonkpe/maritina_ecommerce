@@ -23,6 +23,8 @@ from .views import (
     AvailabilitySubscriptionDetailView,
     ProductEnquiryListCreateView,
     ProductEnquiryDetailView,
+    ProductCatalogueListView,
+    ProductCatalogueDetailView,
 )
 
 
@@ -63,6 +65,16 @@ urlpatterns = [
         "storefront/",
         ProductStorefrontListView.as_view(),
         name="product-storefront",
+    ),
+    path(
+        "catalogue/",
+        ProductCatalogueListView.as_view(),
+        name="product-catalogue",
+    ),
+    path(
+        "catalogue/<int:pk>/",
+        ProductCatalogueDetailView.as_view(),
+        name="product-catalogue-detail",
     ),
     path("<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
     path(

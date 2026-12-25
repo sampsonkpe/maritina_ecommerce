@@ -64,6 +64,10 @@ from .services import (
 )
 
 
+# ==========================================================
+# HELPERS
+# ==========================================================
+
 def is_admin_user(user):
     return user.is_authenticated and user.is_staff
 
@@ -117,10 +121,17 @@ def get_product_queryset(include_archived_images=False):
                 "variants",
                 queryset=get_variant_queryset(),
             ),
-            Prefetch("images", queryset=image_queryset),
+            Prefetch(
+                "images",
+                queryset=image_queryset,
+            ),
         )
     )
 
+
+# ==========================================================
+# CATEGORIES
+# ==========================================================
 
 class CategoryListCreateView(APIView):
 
@@ -196,7 +207,21 @@ class CategoryDetailView(APIView):
         )
 
 
+# ==========================================================
+# PUBLIC PRODUCT LISTING
+# ==========================================================
+
 class ProductListView(ListAPIView):
+    """
+    Public product listing.
+
+    Only active products belonging to active categories
+    are visible through this endpoint.
+
+    Administrators use the separate catalogue endpoints
+    to manage all product lifecycle states.
+    """
+
     permission_classes = [AllowAny]
     serializer_class = ProductSerializer
     pagination_class = StandardResultsSetPagination
@@ -211,8 +236,6 @@ class ProductListView(ListAPIView):
 
     filterset_fields = [
         "category",
-        "is_active",
-        "is_archived",
     ]
 
     search_fields = [
@@ -227,25 +250,6 @@ class ProductListView(ListAPIView):
 
     def get_queryset(self):
         return get_product_queryset(
-            include_archived_images=is_admin_user(
-                self.request.user
-            )
-        )
-
-
-class ProductStorefrontListView(ProductListView):
-    """
-    Public storefront catalogue.
-
-    Includes active, inactive and archived products so customers
-    can see their availability status. Purchasing restrictions
-    are enforced by the cart and checkout services.
-    """
-
-    permission_classes = [AllowAny]
-
-    def get_queryset(self):
-        return get_product_queryset(
             include_archived_images=False,
         ).filter(
             is_active=True,
@@ -254,6 +258,20 @@ class ProductStorefrontListView(ProductListView):
             category__is_archived=False,
         )
 
+
+class ProductStorefrontListView(ProductListView):
+    """
+    Dedicated storefront listing.
+
+    Returns the same active, non-archived products
+    available through the public product listing.
+    """
+    pass
+
+
+# ==========================================================
+# ADMIN PRODUCT CREATION
+# ==========================================================
 
 class ProductCreateView(APIView):
     permission_classes = [IsAdminUser]
@@ -267,7 +285,7 @@ class ProductCreateView(APIView):
         )
 
         product = get_product_queryset(
-            include_archived_images=True
+            include_archived_images=True,
         ).get(pk=product.pk)
 
         return Response(
@@ -276,29 +294,99 @@ class ProductCreateView(APIView):
         )
 
 
+# ==========================================================
+# SHARED STOREFRONT PRODUCT DETAIL
+# ==========================================================
+
 class ProductDetailView(APIView):
+    """
+    Shared storefront product detail.
 
-    def get_permissions(self):
-        if self.request.method == "GET":
-            return [AllowAny()]
+    Customers and administrators can retrieve the same
+    active, non-archived products.
 
-        return [IsAdminUser()]
+    Product editing is handled through the admin catalogue
+    endpoints instead.
+    """
 
-    def get_queryset(self):
-        return get_product_queryset(
-            include_archived_images=is_admin_user(
-                self.request.user
-            )
-        )
+    permission_classes = [AllowAny]
 
     def get_object(self, pk):
+        queryset = get_product_queryset(
+            include_archived_images=False,
+        ).filter(
+            is_active=True,
+            is_archived=False,
+            category__is_active=True,
+            category__is_archived=False,
+        )
+
         return get_object_or_404(
-            self.get_queryset(),
+            queryset,
             pk=pk,
         )
 
     def get(self, request, pk):
         product = self.get_object(pk)
+
+        return Response(
+            ProductSerializer(product).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+# ==========================================================
+# ADMIN CATALOGUE
+# ==========================================================
+
+class ProductCatalogueListView(ProductListView):
+    """
+    Admin-only catalogue listing.
+
+    Includes active, inactive and archived products,
+    together with archived product images.
+    """
+
+    permission_classes = [IsAdminUser]
+
+    filterset_fields = [
+        "category",
+        "is_active",
+        "is_archived",
+    ]
+
+    def get_queryset(self):
+        return get_product_queryset(
+            include_archived_images=True,
+        ).order_by(
+            "-created_at",
+            "-id",
+        )
+
+
+class ProductCatalogueDetailView(APIView):
+    """
+    Admin-only product retrieval and editing.
+
+    Allows administrators to manage products regardless
+    of their lifecycle status.
+    """
+
+    permission_classes = [IsAdminUser]
+
+    def get_object(self, pk):
+        return get_object_or_404(
+            Product,
+            pk=pk,
+        )
+
+    def get_product(self, pk):
+        return get_product_queryset(
+            include_archived_images=True,
+        ).get(pk=pk)
+
+    def get(self, request, pk):
+        product = self.get_product(pk)
 
         return Response(
             ProductSerializer(product).data,
@@ -326,15 +414,17 @@ class ProductDetailView(APIView):
             serializer.validated_data,
         )
 
-        product = get_product_queryset(
-            include_archived_images=True
-        ).get(pk=product.pk)
+        product = self.get_product(product.pk)
 
         return Response(
             ProductSerializer(product).data,
             status=status.HTTP_200_OK,
         )
 
+
+# ==========================================================
+# PRODUCT LIFECYCLE
+# ==========================================================
 
 class ProductLifecycleView(APIView):
     permission_classes = [IsAdminUser]
@@ -367,6 +457,10 @@ class ProductLifecycleView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
+# ==========================================================
+# PRODUCT SETTINGS
+# ==========================================================
 
 class ProductSettingsView(APIView):
     permission_classes = [IsAdminUser]
@@ -402,6 +496,10 @@ class ProductSettingsView(APIView):
             ProductSettingsSerializer(settings).data,
         )
 
+
+# ==========================================================
+# INVENTORY STOCK
+# ==========================================================
 
 class InventoryStockAdjustmentView(APIView):
     permission_classes = [IsAdminUser]
@@ -457,6 +555,10 @@ class LowStockVariantsView(ListAPIView):
         )
 
 
+# ==========================================================
+# INVENTORY ALERTS
+# ==========================================================
+
 class InventoryAlertListView(ListAPIView):
     permission_classes = [IsAdminUser]
     serializer_class = InventoryAlertSerializer
@@ -508,6 +610,10 @@ class InventoryAlertResolveView(APIView):
         )
 
 
+# ==========================================================
+# PRODUCT IMAGES
+# ==========================================================
+
 class ProductImageUploadView(APIView):
     permission_classes = [IsAdminUser]
     parser_classes = [MultiPartParser, FormParser]
@@ -536,6 +642,7 @@ class ProductImagePrimaryView(APIView):
 
     def post(self, request, product_pk, image_pk):
         product = get_object_or_404(Product, pk=product_pk)
+
         image = get_object_or_404(
             ProductImage,
             pk=image_pk,
@@ -558,6 +665,7 @@ class ProductImageArchiveView(APIView):
 
     def post(self, request, product_pk, image_pk):
         product = get_object_or_404(Product, pk=product_pk)
+
         image = get_object_or_404(
             ProductImage,
             pk=image_pk,
@@ -580,6 +688,7 @@ class ProductImageRestoreView(APIView):
 
     def post(self, request, product_pk, image_pk):
         product = get_object_or_404(Product, pk=product_pk)
+
         image = get_object_or_404(
             ProductImage,
             pk=image_pk,
@@ -618,6 +727,10 @@ class ProductImageReorderView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
+# ==========================================================
+# AVAILABILITY SUBSCRIPTIONS
+# ==========================================================
 
 class AvailabilitySubscriptionListCreateView(APIView):
 
@@ -697,6 +810,10 @@ class AvailabilitySubscriptionDetailView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
+# ==========================================================
+# PRODUCT ENQUIRIES
+# ==========================================================
 
 class ProductEnquiryListCreateView(APIView):
 

@@ -439,7 +439,7 @@ export default function AdminDashboardPage() {
           )}
 
           <div className="mt-7">
-            <DashboardLink to="/admin/products">
+            <DashboardLink to="/admin/catalogue">
               Manage products
             </DashboardLink>
           </div>

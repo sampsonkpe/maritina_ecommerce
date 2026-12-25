@@ -31,8 +31,8 @@ const navigation = [
     end: true,
   },
   {
-    label: "Products",
-    path: "/admin/products",
+    label: "Catalogue",
+    path: "/admin/catalogue",
     icon: ShoppingBasket01Icon,
   },
   {

@@ -68,7 +68,6 @@ function getProductActionError(error: unknown): string {
 
   const response = data as Record<string, unknown>;
 
-  // Prefer the backend's general error message.
   if (typeof response.detail === "string") {
     return response.detail;
   }
@@ -77,7 +76,6 @@ function getProductActionError(error: unknown): string {
     return response.message;
   }
 
-  // Extract field-level and nested DRF validation errors.
   const extractMessages = (value: unknown): string[] => {
     if (typeof value === "string") {
       return [value];
@@ -156,6 +154,22 @@ function getVariantCount(product: Product) {
   return product.variants.length;
 }
 
+function getNextImageDisplayOrder(product: Product) {
+  const activeImages = (product.images ?? []).filter(
+    (image) => !image.is_archived
+  );
+
+  if (activeImages.length === 0) {
+    return 0;
+  }
+
+  return (
+    Math.max(
+      ...activeImages.map((image) => image.display_order)
+    ) + 1
+  );
+}
+
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -187,31 +201,44 @@ export default function AdminProductsPage() {
 
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [loadingProductId, setLoadingProductId] =
+    useState<number | null>(null);
 
   // Build API parameters from the current filters and page.
+  const buildCatalogueParams = useCallback(
+    (targetPage = page): ProductListParams => {
+      const params: ProductListParams = {
+        page: targetPage,
+      };
+
+      if (filters.search.trim()) {
+        params.search = filters.search.trim();
+      }
+
+      if (filters.category) {
+        params.category = Number(filters.category);
+      }
+
+      if (filters.status === "active") {
+        params.is_active = true;
+        params.is_archived = false;
+      } else if (filters.status === "inactive") {
+        params.is_active = false;
+        params.is_archived = false;
+      } else if (filters.status === "archived") {
+        params.is_archived = true;
+      }
+
+      return params;
+    },
+    [filters, page]
+  );
+
   const loadProducts = useCallback(async () => {
-    const params: ProductListParams = { page };
-
-    if (filters.search.trim()) {
-      params.search = filters.search.trim();
-    }
-
-    if (filters.category) {
-      params.category = Number(filters.category);
-    }
-
-    if (filters.status === "active") {
-      params.is_active = true;
-      params.is_archived = false;
-    } else if (filters.status === "inactive") {
-      params.is_active = false;
-      params.is_archived = false;
-    } else if (filters.status === "archived") {
-      params.is_archived = true;
-    }
-
-    return productService.getProducts(params);
-  }, [filters, page]);
+    return productService.getCatalogueProducts(
+      buildCatalogueParams()
+    );
+  }, [buildCatalogueParams]);
 
   // Load categories once when the page mounts.
   useEffect(() => {
@@ -294,6 +321,8 @@ export default function AdminProductsPage() {
 
   // Open the product creation form.
   const handleCreateProduct = () => {
+    if (formSubmitting || loadingProductId !== null) return;
+
     setEditingProduct(null);
     setFormMode("create");
     setFormError("");
@@ -301,13 +330,37 @@ export default function AdminProductsPage() {
     setActionSuccess("");
   };
 
-  // Open the product editing form.
-  const handleEditProduct = (product: Product) => {
-    setEditingProduct(product);
-    setFormMode("edit");
+  // Fetch the complete product before opening the edit form.
+  const handleEditProduct = async (product: Product) => {
+    if (
+      formSubmitting ||
+      loadingProductId !== null ||
+      processingId !== null
+    ) {
+      return;
+    }
+
+    setLoadingProductId(product.id);
     setFormError("");
     setActionError("");
     setActionSuccess("");
+
+    try {
+      const fullProduct = await productService.getCatalogueProduct(
+        product.id
+      );
+
+      setEditingProduct(fullProduct);
+      setFormMode("edit");
+    } catch (error) {
+      console.error("Failed to load product details:", error);
+
+      setActionError(
+        "We couldn't load this product's details. Please try again."
+      );
+    } finally {
+      setLoadingProductId(null);
+    }
   };
 
   // Close the product form.
@@ -320,153 +373,139 @@ export default function AdminProductsPage() {
   };
 
   // Create or update a product.
-  
-const handleProductSubmit = async (
-  payload: ProductWritePayload,
-  pendingFiles: File[],
-  primaryPendingIndex: number | null
-) => {
-  const submittedMode = formMode;
+  const handleProductSubmit = async (
+    payload: ProductWritePayload,
+    pendingFiles: File[],
+    primaryPendingIndex: number | null
+  ) => {
+    const submittedMode = formMode;
 
-  if (!submittedMode) return;
+    if (!submittedMode) return;
 
-  if (submittedMode === "edit" && !editingProduct) {
-    setFormError("The product being edited could not be found.");
-    return;
-  }
-
-  setFormSubmitting(true);
-  setFormError("");
-
-  let savedProduct: Product;
-
-  try {
-    if (submittedMode === "create") {
-      savedProduct = await productService.createProduct(payload);
-    } else {
-      savedProduct = await productService.updateProduct(
-        editingProduct!.id,
-        payload
-      );
+    if (submittedMode === "edit" && !editingProduct) {
+      setFormError("The product being edited could not be found.");
+      return;
     }
-  } catch (error) {
-    console.error("Product save failed:", error);
-    setFormError(getProductActionError(error));
-    setFormSubmitting(false);
-    return;
-  }
 
-  // The product has been saved. Close the form before uploading
-  // images so a failed upload cannot cause the product to be
-  // submitted again accidentally.
-  setFormMode(null);
-  setEditingProduct(null);
-  setActionError("");
-  setActionSuccess("");
-  setError("");
-  setLoading(true);
+    setFormSubmitting(true);
+    setFormError("");
 
-  const productName = savedProduct.name;
+    let savedProduct: Product;
 
-  let uploadedCount = 0;
-  let failedCount = 0;
-
-  const existingImageCount = (savedProduct.images ?? []).filter(
-    (image) => !image.is_archived
-  ).length;
-
-  // Upload sequentially to preserve the selected display order.
-  for (let index = 0; index < pendingFiles.length; index += 1) {
     try {
-      await productService.uploadProductImage(
-        savedProduct.id,
-        pendingFiles[index],
-        {
-          display_order: existingImageCount + index,
-          ...(primaryPendingIndex === index
-            ? { is_primary: true }
-            : {}),
-        }
-      );
-
-      uploadedCount += 1;
+      if (submittedMode === "create") {
+        savedProduct = await productService.createProduct(payload);
+      } else {
+        savedProduct = await productService.updateCatalogueProduct(
+          editingProduct!.id,
+          payload
+        );
+      }
     } catch (error) {
-      console.error(
-        `Failed to upload product image ${pendingFiles[index].name}:`,
-        error
-      );
-
-      failedCount += 1;
-    }
-  }
-
-  if (failedCount > 0) {
-    setActionError(
-      `${productName} was saved, but ${failedCount} image(s) could not be uploaded.`
-    );
-  } else if (uploadedCount > 0) {
-    setActionSuccess(
-      `${productName} was saved and ${uploadedCount} image(s) uploaded successfully.`
-    );
-  } else {
-    setActionSuccess(
-      `${productName} has been ${
-        submittedMode === "create" ? "created" : "updated"
-      } successfully.`
-    );
-  }
-
-  // Build the same catalogue filters used by loadProducts().
-  const params: ProductListParams = {
-    page: submittedMode === "create" ? 1 : page,
-  };
-
-  if (filters.search.trim()) {
-    params.search = filters.search.trim();
-  }
-
-  if (filters.category) {
-    params.category = Number(filters.category);
-  }
-
-  if (filters.status === "active") {
-    params.is_active = true;
-    params.is_archived = false;
-  } else if (filters.status === "inactive") {
-    params.is_active = false;
-    params.is_archived = false;
-  } else if (filters.status === "archived") {
-    params.is_archived = true;
-  }
-
-  try {
-    const data = await productService.getProducts(params);
-
-    setProducts(data.results);
-    setPagination(data);
-
-    if (submittedMode === "create" && page !== 1) {
-      setPage(1);
+      console.error("Product save failed:", error);
+      setFormError(getProductActionError(error));
+      setFormSubmitting(false);
+      return;
     }
 
+    // Close the form before uploading images to prevent
+    // accidental duplicate product submissions.
+    setFormMode(null);
+    setEditingProduct(null);
+    setActionError("");
+    setActionSuccess("");
     setError("");
-  } catch (refreshError) {
-    console.error("Catalogue refresh failed:", refreshError);
+    setLoading(true);
 
-    setError(
-      "The product was saved, but the catalogue couldn't be refreshed. Please try again."
-    );
-  } finally {
-    setLoading(false);
-    setFormSubmitting(false);
-  }
-};
+    const productName = savedProduct.name;
+
+    let uploadedCount = 0;
+    let failedCount = 0;
+
+    // Determine the next available image display order.
+    const nextDisplayOrder = getNextImageDisplayOrder(savedProduct);
+
+    // Upload sequentially to preserve the selected display order.
+    for (let index = 0; index < pendingFiles.length; index += 1) {
+      try {
+        await productService.uploadProductImage(
+          savedProduct.id,
+          pendingFiles[index],
+          {
+            display_order: nextDisplayOrder + index,
+            ...(primaryPendingIndex === index
+              ? { is_primary: true }
+              : {}),
+          }
+        );
+
+        uploadedCount += 1;
+      } catch (error) {
+        console.error(
+          `Failed to upload product image ${pendingFiles[index].name}:`,
+          error
+        );
+
+        failedCount += 1;
+      }
+    }
+
+    if (failedCount > 0) {
+      setActionError(
+        `${productName} was saved, but ${failedCount} image(s) could not be uploaded.`
+      );
+    } else if (uploadedCount > 0) {
+      setActionSuccess(
+        `${productName} was saved and ${uploadedCount} image(s) uploaded successfully.`
+      );
+    } else {
+      setActionSuccess(
+        `${productName} has been ${
+          submittedMode === "create" ? "created" : "updated"
+        } successfully.`
+      );
+    }
+
+    // Refresh the catalogue using the current filters.
+    const targetPage = submittedMode === "create" ? 1 : page;
+    const params = buildCatalogueParams(targetPage);
+
+    try {
+      const data = await productService.getCatalogueProducts(params);
+
+      setProducts(data.results);
+      setPagination(data);
+
+      if (submittedMode === "create" && page !== 1) {
+        setPage(1);
+      }
+
+      setError("");
+    } catch (refreshError) {
+      console.error("Catalogue refresh failed:", refreshError);
+
+      setError(
+        "The product was saved, but the catalogue couldn't be refreshed. Please try again."
+      );
+    } finally {
+      setLoading(false);
+      setFormSubmitting(false);
+    }
+  };
 
   // Activate, deactivate, archive or restore a product.
   const handleLifecycleChange = async (
     product: Product,
     action: ProductLifecycleAction
   ) => {
+    if (
+      processingId !== null ||
+      formSubmitting ||
+      loadingProductId !== null
+    ) {
+      return;
+    }
+
     const actionDetails = {
       activate: {
         label: "activate",
@@ -548,6 +587,11 @@ const handleProductSubmit = async (
     filters.category !== "" ||
     filters.status !== "all";
 
+  const actionsDisabled =
+    processingId !== null ||
+    loadingProductId !== null ||
+    formSubmitting;
+
   return (
     <PageContainer className="space-y-8">
       {/* Page heading */}
@@ -564,7 +608,7 @@ const handleProductSubmit = async (
 
         <Button
           onClick={handleCreateProduct}
-          disabled={formSubmitting}
+          disabled={actionsDisabled}
         >
           <Plus size={17} aria-hidden="true" />
           Add product
@@ -821,7 +865,8 @@ const handleProductSubmit = async (
 
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap justify-end gap-2">
-                            {processingId === product.id ? (
+                            {processingId === product.id ||
+                            loadingProductId === product.id ? (
                               <Button
                                 variant="secondary"
                                 disabled
@@ -835,10 +880,7 @@ const handleProductSubmit = async (
                                   onClick={() =>
                                     handleEditProduct(product)
                                   }
-                                  disabled={
-                                    processingId !== null ||
-                                    formSubmitting
-                                  }
+                                  disabled={actionsDisabled}
                                 >
                                   <Pencil
                                     size={15}
@@ -856,6 +898,7 @@ const handleProductSubmit = async (
                                         "restore"
                                       )
                                     }
+                                    disabled={actionsDisabled}
                                   >
                                     Restore
                                   </Button>
@@ -870,6 +913,7 @@ const handleProductSubmit = async (
                                             "deactivate"
                                           )
                                         }
+                                        disabled={actionsDisabled}
                                       >
                                         Deactivate
                                       </Button>
@@ -882,6 +926,7 @@ const handleProductSubmit = async (
                                             "activate"
                                           )
                                         }
+                                        disabled={actionsDisabled}
                                       >
                                         Activate
                                       </Button>
@@ -895,6 +940,7 @@ const handleProductSubmit = async (
                                           "archive"
                                         )
                                       }
+                                      disabled={actionsDisabled}
                                     >
                                       Archive
                                     </Button>
@@ -978,7 +1024,8 @@ const handleProductSubmit = async (
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      {processingId === product.id ? (
+                      {processingId === product.id ||
+                      loadingProductId === product.id ? (
                         <Button
                           variant="secondary"
                           className="col-span-2"
@@ -994,10 +1041,7 @@ const handleProductSubmit = async (
                             onClick={() =>
                               handleEditProduct(product)
                             }
-                            disabled={
-                              processingId !== null ||
-                              formSubmitting
-                            }
+                            disabled={actionsDisabled}
                           >
                             <Pencil
                               size={15}
@@ -1016,6 +1060,7 @@ const handleProductSubmit = async (
                                   "restore"
                                 )
                               }
+                              disabled={actionsDisabled}
                             >
                               Restore product
                             </Button>
@@ -1031,6 +1076,7 @@ const handleProductSubmit = async (
                                       : "activate"
                                   )
                                 }
+                                disabled={actionsDisabled}
                               >
                                 {product.is_active
                                   ? "Deactivate"
@@ -1045,6 +1091,7 @@ const handleProductSubmit = async (
                                     "archive"
                                   )
                                 }
+                                disabled={actionsDisabled}
                               >
                                 Archive
                               </Button>

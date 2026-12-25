@@ -36,7 +36,8 @@
 │   ├── components
 │   │   ├── admin
 │   │   │   ├── AdminSidebar.tsx
-│   │   │   └── ProductForm.tsx
+│   │   │   ├── ProductForm.tsx
+│   │   │   └── ProductImageManager.tsx
 │   │   ├── auth
 │   │   │   ├── AdminRoute.tsx
 │   │   │   ├── LogoutButton.tsx
@@ -171,4 +172,4 @@
 ├── tsconfig.node.json
 └── vite.config.ts
 
-34 directories, 138 files
+34 directories, 139 files
