@@ -1,5 +1,3 @@
-// src/components/admin/ProductImageManager.tsx
-
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
@@ -9,6 +7,7 @@ import {
   Archive,
   RotateCcw,
   X,
+  ChevronDown,
 } from "lucide-react";
 
 import { productService } from "../../services/productService";
@@ -37,6 +36,7 @@ export default function ProductImageManager({
 }: ProductImageManagerProps) {
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
 
   const activeImages = useMemo(
     () =>
@@ -95,7 +95,6 @@ export default function ProductImageManager({
     setError("");
     onPendingFilesChange([...pendingFiles, ...imageFiles]);
 
-    // Allow selecting the same file again if needed.
     event.target.value = "";
   };
 
@@ -198,37 +197,49 @@ export default function ProductImageManager({
     );
   };
 
+  const controlsDisabled = disabled || processing;
+
   return (
-    <section className="space-y-5 border-t border-(--color-border) pt-6">
-      <div>
-        <h2 className="text-lg font-semibold text-(--color-text)">
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold text-(--color-text)">
           Product images
         </h2>
 
-        <p className="mt-1 text-sm text-(--color-text-muted)">
-          Upload product photos, choose the primary image and arrange
-          the gallery.
-        </p>
+        {activeImages.length > 0 && (
+          <span className="text-xs text-(--color-text-muted)">
+            {activeImages.length}{" "}
+            {activeImages.length === 1 ? "image" : "images"}
+          </span>
+        )}
       </div>
 
+      {/* Upload */}
       <label
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-(--radius-md) border-2 border-dashed border-(--color-border) bg-(--color-surface-muted) px-5 py-8 text-center transition-colors hover:border-(--color-text-muted) ${
-          disabled || processing
+        className={`flex cursor-pointer items-center gap-3 rounded-(--radius-md) border border-dashed border-(--color-border) bg-(--color-surface-muted) px-4 py-3 transition-colors hover:border-(--color-text-muted) ${
+          controlsDisabled
             ? "pointer-events-none opacity-50"
             : ""
         }`}
       >
-        <ImagePlus
-          size={25}
-          className="text-(--color-text-muted)"
-        />
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-(--radius-md) border border-(--color-border) bg-(--color-surface)">
+          <ImagePlus
+            size={17}
+            className="text-(--color-text-muted)"
+          />
+        </div>
 
-        <span className="text-sm font-medium">
-          Select product images
-        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-(--color-text)">
+            Add images
+          </p>
+          <p className="text-xs text-(--color-text-muted)">
+            Select multiple image files
+          </p>
+        </div>
 
-        <span className="text-xs text-(--color-text-muted)">
-          You can select multiple image files.
+        <span className="text-xs font-medium text-(--color-text-muted)">
+          Browse
         </span>
 
         <input
@@ -236,18 +247,19 @@ export default function ProductImageManager({
           accept="image/*"
           multiple
           className="sr-only"
-          disabled={disabled || processing}
+          disabled={controlsDisabled}
           onChange={handleFileSelection}
         />
       </label>
 
+      {/* Current gallery */}
       {activeImages.length > 0 && (
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold text-(--color-text-muted)">
             Current gallery
           </h3>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
             {activeImages.map((image, index) => (
               <div
                 key={image.id}
@@ -261,71 +273,70 @@ export default function ProductImageManager({
                   />
 
                   {image.is_primary && (
-                    <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-(--color-surface) px-2 py-1 text-xs font-semibold shadow">
-                      <Star size={12} />
+                    <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-(--color-surface) px-1.5 py-1 text-[10px] font-semibold shadow">
+                      <Star size={10} />
                       Primary
                     </span>
                   )}
                 </div>
 
-                <div className="space-y-2 p-2">
-                  {!image.is_primary && (
+                <div className="flex items-center justify-between gap-1 px-1.5 py-1">
+                  <div className="flex items-center">
                     <button
                       type="button"
-                      disabled={disabled || processing}
-                      onClick={() => handleSetPrimary(image.id)}
-                      className="w-full text-left text-xs font-medium text-(--color-text-muted) hover:text-(--color-text) disabled:opacity-50"
+                      aria-label="Move image up"
+                      title="Move image up"
+                      disabled={controlsDisabled || index === 0}
+                      onClick={() =>
+                        handleReorder(image.id, -1)
+                      }
+                      className="rounded p-1.5 text-(--color-text-muted) hover:bg-(--color-surface-muted) disabled:opacity-30"
                     >
-                      Set as primary
+                      <ArrowUp size={13} />
                     </button>
-                  )}
 
-                  <div className="flex items-center justify-between gap-1">
-                    <div className="flex gap-1">
+                    <button
+                      type="button"
+                      aria-label="Move image down"
+                      title="Move image down"
+                      disabled={
+                        controlsDisabled ||
+                        index === activeImages.length - 1
+                      }
+                      onClick={() =>
+                        handleReorder(image.id, 1)
+                      }
+                      className="rounded p-1.5 text-(--color-text-muted) hover:bg-(--color-surface-muted) disabled:opacity-30"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center">
+                    {!image.is_primary && (
                       <button
                         type="button"
-                        aria-label="Move image up"
-                        title="Move image up"
-                        disabled={
-                          disabled ||
-                          processing ||
-                          index === 0
-                        }
+                        aria-label="Set as primary image"
+                        title="Set as primary"
+                        disabled={controlsDisabled}
                         onClick={() =>
-                          handleReorder(image.id, -1)
+                          handleSetPrimary(image.id)
                         }
-                        className="rounded p-1.5 hover:bg-(--color-surface-muted) disabled:opacity-30"
+                        className="rounded p-1.5 text-(--color-text-muted) hover:bg-(--color-surface-muted) disabled:opacity-30"
                       >
-                        <ArrowUp size={15} />
+                        <Star size={13} />
                       </button>
-
-                      <button
-                        type="button"
-                        aria-label="Move image down"
-                        title="Move image down"
-                        disabled={
-                          disabled ||
-                          processing ||
-                          index === activeImages.length - 1
-                        }
-                        onClick={() =>
-                          handleReorder(image.id, 1)
-                        }
-                        className="rounded p-1.5 hover:bg-(--color-surface-muted) disabled:opacity-30"
-                      >
-                        <ArrowDown size={15} />
-                      </button>
-                    </div>
+                    )}
 
                     <button
                       type="button"
                       title="Archive image"
                       aria-label="Archive image"
-                      disabled={disabled || processing}
+                      disabled={controlsDisabled}
                       onClick={() => handleArchive(image.id)}
                       className="rounded p-1.5 text-(--color-danger) hover:bg-(--color-danger)/10 disabled:opacity-30"
                     >
-                      <Archive size={15} />
+                      <Archive size={13} />
                     </button>
                   </div>
                 </div>
@@ -335,56 +346,20 @@ export default function ProductImageManager({
         </div>
       )}
 
-      {archivedImages.length > 0 && (
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">
-            Archived images
-          </h3>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {archivedImages.map((image) => (
-              <div
-                key={image.id}
-                className="overflow-hidden rounded-(--radius-md) border border-(--color-border) opacity-75"
-              >
-                <div className="aspect-square bg-(--color-surface-muted)">
-                  <img
-                    src={image.image}
-                    alt="Archived product"
-                    className="h-full w-full object-cover grayscale"
-                  />
-                </div>
-
-                <div className="p-2">
-                  <button
-                    type="button"
-                    disabled={disabled || processing}
-                    onClick={() => handleRestore(image.id)}
-                    className="inline-flex items-center gap-2 text-xs font-medium hover:text-(--color-text-muted) disabled:opacity-50"
-                  >
-                    <RotateCcw size={14} />
-                    Restore image
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
+      {/* Pending uploads */}
       {previews.length > 0 && (
-        <div className="space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold">
-              Images to upload
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-(--color-text-muted)">
+              New uploads
             </h3>
 
-            <p className="mt-1 text-xs text-(--color-text-muted)">
-              These images will be uploaded when you save the product.
-            </p>
+            <span className="text-xs text-(--color-text-muted)">
+              {previews.length} selected
+            </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
             {previews.map(({ file, url }, index) => (
               <div
                 key={`${file.name}-${index}`}
@@ -398,18 +373,18 @@ export default function ProductImageManager({
                   />
 
                   {primaryPendingIndex === index && (
-                    <span className="absolute left-2 top-2 rounded-full bg-(--color-surface) px-2 py-1 text-xs font-semibold shadow">
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-(--color-surface) px-1.5 py-1 text-[10px] font-semibold shadow">
                       Primary
                     </span>
                   )}
                 </div>
 
-                <div className="space-y-2 p-2">
-                  <p className="truncate text-xs text-(--color-text-muted)">
+                <div className="space-y-1 p-1.5">
+                  <p className="truncate text-[10px] text-(--color-text-muted)">
                     {file.name}
                   </p>
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1">
                     <button
                       type="button"
                       disabled={disabled}
@@ -420,7 +395,7 @@ export default function ProductImageManager({
                             : index
                         )
                       }
-                      className="text-xs font-medium hover:text-(--color-text) disabled:opacity-50"
+                      className="truncate text-[10px] font-medium hover:text-(--color-text) disabled:opacity-50"
                     >
                       {primaryPendingIndex === index
                         ? "Primary selected"
@@ -432,9 +407,9 @@ export default function ProductImageManager({
                       aria-label="Remove selected image"
                       disabled={disabled}
                       onClick={() => removePendingFile(index)}
-                      className="rounded p-1 text-(--color-danger) hover:bg-(--color-danger)/10"
+                      className="shrink-0 rounded p-1 text-(--color-danger) hover:bg-(--color-danger)/10 disabled:opacity-50"
                     >
-                      <X size={15} />
+                      <X size={13} />
                     </button>
                   </div>
                 </div>
@@ -444,8 +419,59 @@ export default function ProductImageManager({
         </div>
       )}
 
+      {/* Archived images */}
+      {archivedImages.length > 0 && (
+        <div className="border-t border-(--color-border) pt-2">
+          <button
+            type="button"
+            onClick={() => setShowArchived((current) => !current)}
+            className="flex w-full items-center justify-between py-1 text-xs font-medium text-(--color-text-muted) hover:text-(--color-text)"
+          >
+            <span>
+              Archived images ({archivedImages.length})
+            </span>
+
+            <ChevronDown
+              size={15}
+              className={`transition-transform ${
+                showArchived ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {showArchived && (
+            <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
+              {archivedImages.map((image) => (
+                <div
+                  key={image.id}
+                  className="overflow-hidden rounded-(--radius-md) border border-(--color-border) opacity-75"
+                >
+                  <div className="aspect-square bg-(--color-surface-muted)">
+                    <img
+                      src={image.image}
+                      alt="Archived product"
+                      className="h-full w-full object-cover grayscale"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={controlsDisabled}
+                    onClick={() => handleRestore(image.id)}
+                    className="flex w-full items-center justify-center gap-1.5 p-2 text-[10px] font-medium hover:bg-(--color-surface-muted) disabled:opacity-50"
+                  >
+                    <RotateCcw size={12} />
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {error && (
-        <p role="alert" className="text-sm text-(--color-danger)">
+        <p role="alert" className="text-xs text-(--color-danger)">
           {error}
         </p>
       )}

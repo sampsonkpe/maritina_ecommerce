@@ -199,20 +199,9 @@ export default function ProductForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Basic product information */}
-      <section className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-(--color-text)">
-            Product information
-          </h2>
-
-          <p className="mt-1 text-sm text-(--color-text-muted)">
-            {isEditing
-              ? "Update the product's name, description and category."
-              : "Enter the basic information for your new product."}
-          </p>
-        </div>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Product details */}
+      <section className="space-y-3">
 
         <Input
           label="Product name"
@@ -236,7 +225,7 @@ export default function ProductForm({
             updateField("description", event.target.value)
           }
           required
-          rows={5}
+          rows={3}
           disabled={submitting}
         />
 
@@ -263,38 +252,33 @@ export default function ProductForm({
         </Select>
 
         {availableCategories.length === 0 && (
-          <p className="text-sm text-(--color-text-muted)">
+          <p className="text-xs text-(--color-text-muted)">
             No available categories. Create or activate a category
             before adding a product.
           </p>
         )}
       </section>
 
-      {/* Product image management */}
-      <ProductImageManager
-        productId={product?.id}
-        images={images}
-        pendingFiles={pendingFiles}
-        onPendingFilesChange={setPendingFiles}
-        primaryPendingIndex={primaryPendingIndex}
-        onPrimaryPendingIndexChange={setPrimaryPendingIndex}
-        onImagesChange={setImages}
-        disabled={submitting}
-      />
+      {/* Product images */}
+      <div className="border-t border-(--color-border) pt-4">
+        <ProductImageManager
+          productId={product?.id}
+          images={images}
+          pendingFiles={pendingFiles}
+          onPendingFilesChange={setPendingFiles}
+          primaryPendingIndex={primaryPendingIndex}
+          onPrimaryPendingIndexChange={setPrimaryPendingIndex}
+          onImagesChange={setImages}
+          disabled={submitting}
+        />
+      </div>
 
       {/* Initial variant — creation only */}
       {!isEditing && (
-        <section className="space-y-4 border-t border-(--color-border) pt-6">
-          <div>
-            <h2 className="text-lg font-semibold text-(--color-text)">
-              Initial variant
-            </h2>
-
-            <p className="mt-1 text-sm text-(--color-text-muted)">
-              Every new product needs at least one variant. You can
-              manage additional variants later.
-            </p>
-          </div>
+        <section className="space-y-3 border-t border-(--color-border) pt-4">
+          <h2 className="text-base font-semibold text-(--color-text)">
+            Initial variant
+          </h2>
 
           <Input
             label="Variant name"
@@ -308,7 +292,7 @@ export default function ProductForm({
             disabled={submitting}
           />
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Input
               label="Price (GH₵)"
               name="variant_price"
@@ -344,7 +328,7 @@ export default function ProductForm({
             label="Low-stock threshold (optional)"
             name="low_stock_threshold"
             type="number"
-            placeholder="Use the default threshold"
+            placeholder="Use system default"
             value={variant.lowStockThreshold}
             onChange={(event) =>
               updateVariant(
@@ -356,25 +340,21 @@ export default function ProductForm({
             step="1"
             disabled={submitting}
           />
-
-          <p className="text-xs text-(--color-text-muted)">
-            Leave the threshold empty to use the system default.
-          </p>
         </section>
       )}
 
-      {/* Validation and submission errors */}
+      {/* Errors */}
       {(validationError || submitError) && (
         <div
           role="alert"
-          className="rounded-(--radius-md) border border-(--color-danger)/30 bg-(--color-danger)/5 px-4 py-3 text-sm text-(--color-danger)"
+          className="rounded-(--radius-md) border border-(--color-danger)/30 bg-(--color-danger)/5 px-3 py-2 text-sm text-(--color-danger)"
         >
           {validationError || submitError}
         </div>
       )}
 
-      {/* Form actions */}
-      <div className="flex flex-col-reverse gap-3 border-t border-(--color-border) pt-5 sm:flex-row sm:justify-end">
+      {/* Actions */}
+      <div className="flex flex-col-reverse gap-2 border-t border-(--color-border) pt-4 sm:flex-row sm:justify-end">
         <Button
           type="button"
           variant="secondary"
