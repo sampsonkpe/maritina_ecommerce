@@ -1,3 +1,5 @@
+// frontend/src/pages/Products/ProductDetailPage.tsx
+
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
@@ -16,7 +18,9 @@ import { formatCurrency } from "../../utils/currency";
 
 import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
+import ErrorState from "../../components/common/ErrorState";
 import Alert from "../../components/common/Alert";
+import Button from "../../components/common/Button";
 
 import { useCart } from "../../context/CartContext";
 import { productService } from "../../services/productService";
@@ -33,6 +37,7 @@ interface ProductRecord {
 
 interface ProductLoadError {
   id: string;
+  type: "not-found" | "error";
   message: string;
 }
 
@@ -85,20 +90,30 @@ export default function ProductDetailPage() {
   const [error, setError] = useState("");
 
   const product =
-    productRecord?.id === id
-      ? productRecord?.data ?? null
+    productRecord && productRecord.id === id
+      ? productRecord.data
       : null;
 
   const currentLoadError =
-    loadError && loadError.id === id ? loadError.message : "";
+    loadError?.id === id ? loadError : null;
 
-  const validId = Boolean(id && Number.isInteger(Number(id)) && Number(id) > 0);
+  const validId = Boolean(
+    id &&
+    Number.isInteger(Number(id)) &&
+    Number(id) > 0
+  );
 
   const loading =
-    validId && !product && !currentLoadError;
+    validId &&
+    !product &&
+    !currentLoadError;
 
   useEffect(() => {
-    if (!id || !Number.isInteger(Number(id)) || Number(id) <= 0) {
+    if (
+      !id ||
+      !Number.isInteger(Number(id)) ||
+      Number(id) <= 0
+    ) {
       return;
     }
 
@@ -141,11 +156,18 @@ export default function ProductDetailPage() {
             ) ?? null
           );
         });
-      } catch {
+      } catch (requestError) {
         if (!cancelled && !hasLoaded) {
+          const isNotFound =
+            axios.isAxiosError(requestError) &&
+            requestError.response?.status === 404;
+
           setLoadError({
             id,
-            message: "Unable to load this product.",
+            type: isNotFound ? "not-found" : "error",
+            message: isNotFound
+              ? "This product is currently unavailable."
+              : "We couldn't load this product. Please try again.",
           });
         }
       } finally {
@@ -188,10 +210,6 @@ export default function ProductDetailPage() {
     product !== null &&
     product.is_active &&
     !product.is_archived;
-
-  const unavailableMessage = product?.is_archived
-    ? "This product has been archived and is no longer available."
-    : "This product is currently unavailable. Please check back later.";
 
   const handleAddToCart = async () => {
     if (addingToCart) {
@@ -290,14 +308,34 @@ export default function ProductDetailPage() {
     setSuccess("");
   };
 
+  // Invalid product ID.
   if (!validId) {
     return (
-      <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8 lg:py-24">
-        <EmptyState title="Product not found." />
-      </div>
+      <EmptyState
+        variant="page"
+        eyebrow="PRODUCT NOT FOUND"
+        title="We couldn't find this product."
+        message="The link may be incorrect or this product may no longer be available."
+        action={
+          <Button
+            to="/products"
+            variant="secondary"
+            className="group"
+          >
+            Explore the Menu
+
+            <ArrowRight
+              size={18}
+              aria-hidden="true"
+              className="transition-transform duration-300 group-hover:translate-x-1"
+            />
+          </Button>
+        }
+      />
     );
   }
 
+  // Product loading.
   if (loading) {
     return (
       <LoadingState
@@ -307,18 +345,70 @@ export default function ProductDetailPage() {
     );
   }
 
+  // Product not found or loading error.
   if (!product) {
     return (
-      <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8 lg:py-24">
-        <Alert
-          message={
-            currentLoadError || "This product could not be found."
+      currentLoadError?.type === "error" ? (
+        <ErrorState
+          variant="page"
+          eyebrow="SOMETHING WENT WRONG"
+          title="We couldn't find what you were looking for."
+          message={currentLoadError.message}
+          action={
+            <Button variant="secondary" to="/products">
+              Back to the Menu
+              <ArrowRight size={18} aria-hidden="true" />
+            </Button>
           }
         />
-        <div className="mt-6">
-          <EmptyState title="Product not found." />
-        </div>
-      </div>
+      ) : (
+        <EmptyState
+          variant="page"
+          eyebrow="PRODUCT UNAVAILABLE"
+          title="This one's off the menu."
+          message="This product may have been discontinued or temporarily withdrawn. Explore our available selection instead."
+          action={
+            <Button variant="secondary" to="/products">
+              Explore the Menu
+              <ArrowRight size={18} aria-hidden="true" />
+            </Button>
+          }
+        />
+      )
+    );
+  }
+
+  // Inactive or archived product.
+  if (!isProductAvailable) {
+    return (
+      <EmptyState
+        variant="page"
+        eyebrow="PRODUCT UNAVAILABLE"
+        title={
+          product.is_archived
+            ? "This one has left the menu."
+            : "Not available right now."
+        }
+        message={
+          product.is_archived
+            ? "This product is no longer part of our collection. There are other KAHWƐ picks waiting for you."
+            : "This product is temporarily unavailable. Explore the rest of our menu in the meantime."
+        }
+        action={
+          <Button
+            variant="secondary"
+            to="/products"
+            className="group px-6 py-3"
+          >
+            Explore the Menu
+            <ArrowRight
+              size={18}
+              aria-hidden="true"
+              className="transition-transform duration-300 group-hover:translate-x-1"
+            />
+          </Button>
+        }
+      />
     );
   }
 
@@ -343,13 +433,6 @@ export default function ProductDetailPage() {
             lg:py-20
           "
         >
-          {/* Product availability */}
-          {!isProductAvailable && (
-            <div className="mb-8">
-              <Alert message={unavailableMessage} />
-            </div>
-          )}
-
           {/* Action feedback */}
           {(success || error) && (
             <div className="mb-8">
@@ -400,17 +483,12 @@ export default function ProductDetailPage() {
 
           {/* Product content */}
           <div
-            className={`
+            className="
               grid
               gap-10
               lg:grid-cols-2
               lg:gap-16
-              ${
-                !isProductAvailable
-                  ? "opacity-60 grayscale"
-                  : ""
-              }
-            `}
+            "
           >
             {/* Product gallery */}
             <div>
