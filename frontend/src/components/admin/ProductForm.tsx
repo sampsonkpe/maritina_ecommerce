@@ -1,8 +1,11 @@
+// src/components/admin/ProductForm.tsx
+
 import { useState } from "react";
 
 import type {
   Category,
   Product,
+  ProductImage,
   ProductWritePayload,
 } from "../../types/product";
 
@@ -10,13 +13,18 @@ import Button from "../common/Button";
 import Input from "../common/Input";
 import Select from "../common/Select";
 import Textarea from "../common/Textarea";
+import ProductImageManager from "./ProductImageManager";
 
 interface ProductFormProps {
   categories: Category[];
   product?: Product | null;
   submitting?: boolean;
   submitError?: string;
-  onSubmit: (payload: ProductWritePayload) => Promise<void>;
+  onSubmit: (
+    payload: ProductWritePayload,
+    pendingFiles: File[],
+    primaryPendingIndex: number | null
+  ) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -58,18 +66,27 @@ export default function ProductForm({
 
   const [values, setValues] = useState<ProductFormValues>(() =>
     product
-        ? {
-            name: product.name,
-            description: product.description,
-            category: String(product.category),
+      ? {
+          name: product.name,
+          description: product.description,
+          category: String(product.category),
         }
-        : EMPTY_PRODUCT
-    );
+      : EMPTY_PRODUCT
+  );
 
-    const [variant, setVariant] =
-        useState<InitialVariantValues>(EMPTY_VARIANT);
+  const [variant, setVariant] =
+    useState<InitialVariantValues>(EMPTY_VARIANT);
 
-    const [validationError, setValidationError] = useState("");
+  const [images, setImages] = useState<ProductImage[]>(
+    product?.images ?? []
+  );
+
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+
+  const [primaryPendingIndex, setPrimaryPendingIndex] =
+    useState<number | null>(null);
+
+  const [validationError, setValidationError] = useState("");
 
   const availableCategories = categories.filter(
     (category) =>
@@ -121,6 +138,7 @@ export default function ProductForm({
     if (!isEditing) {
       const price = Number(variant.price);
       const stock = Number(variant.stock);
+
       const threshold =
         variant.lowStockThreshold.trim() === ""
           ? null
@@ -131,8 +149,14 @@ export default function ProductForm({
         return;
       }
 
-      if (!variant.price || !Number.isFinite(price) || price <= 0) {
-        setValidationError("Enter a valid variant price greater than zero.");
+      if (
+        !variant.price ||
+        !Number.isFinite(price) ||
+        price <= 0
+      ) {
+        setValidationError(
+          "Enter a valid variant price greater than zero."
+        );
         return;
       }
 
@@ -141,7 +165,9 @@ export default function ProductForm({
         !Number.isInteger(stock) ||
         stock < 0
       ) {
-        setValidationError("Stock must be a whole number of zero or more.");
+        setValidationError(
+          "Stock must be a whole number of zero or more."
+        );
         return;
       }
 
@@ -165,7 +191,11 @@ export default function ProductForm({
       ];
     }
 
-    await onSubmit(payload);
+    await onSubmit(
+      payload,
+      pendingFiles,
+      primaryPendingIndex
+    );
   };
 
   return (
@@ -239,6 +269,18 @@ export default function ProductForm({
           </p>
         )}
       </section>
+
+      {/* Product image management */}
+      <ProductImageManager
+        productId={product?.id}
+        images={images}
+        pendingFiles={pendingFiles}
+        onPendingFilesChange={setPendingFiles}
+        primaryPendingIndex={primaryPendingIndex}
+        onPrimaryPendingIndexChange={setPrimaryPendingIndex}
+        onImagesChange={setImages}
+        disabled={submitting}
+      />
 
       {/* Initial variant — creation only */}
       {!isEditing && (

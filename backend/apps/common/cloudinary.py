@@ -1,6 +1,16 @@
+import logging
+
 import cloudinary.uploader
+from cloudinary.exceptions import Error as CloudinaryError
 
 from maritina_ecommerce.cloudinary_config import configure_cloudinary
+
+
+logger = logging.getLogger(__name__)
+
+
+class CloudinaryUploadError(Exception):
+    """Raised when an image cannot be uploaded to Cloudinary."""
 
 
 def upload_image(uploaded_file, *, folder, transformation=None):
@@ -18,15 +28,43 @@ def upload_image(uploaded_file, *, folder, transformation=None):
     if transformation is not None:
         options["transformation"] = transformation
 
-    result = cloudinary.uploader.upload(
-        uploaded_file,
-        **options,
-    )
+    try:
+        result = cloudinary.uploader.upload(
+            uploaded_file,
+            **options,
+        )
+
+    except CloudinaryError as exc:
+        logger.exception(
+            "Cloudinary image upload failed. Folder: %s",
+            folder,
+        )
+
+        raise CloudinaryUploadError(
+            "The image could not be uploaded to Cloudinary."
+        ) from exc
+
+    except Exception as exc:
+        logger.exception(
+            "Unexpected image upload failure. Folder: %s",
+            folder,
+        )
+
+        raise CloudinaryUploadError(
+            "An unexpected error occurred during image upload."
+        ) from exc
 
     secure_url = result.get("secure_url")
 
     if not secure_url:
-        raise ValueError("Cloudinary did not return a secure image URL.")
+        logger.error(
+            "Cloudinary returned no secure URL. Folder: %s",
+            folder,
+        )
+
+        raise CloudinaryUploadError(
+            "Cloudinary did not return a secure image URL."
+        )
 
     return secure_url
 

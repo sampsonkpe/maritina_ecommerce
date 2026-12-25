@@ -320,74 +320,147 @@ export default function AdminProductsPage() {
   };
 
   // Create or update a product.
-  const handleProductSubmit = async (
-    payload: ProductWritePayload
-  ) => {
-    if (!formMode) return;
+  
+const handleProductSubmit = async (
+  payload: ProductWritePayload,
+  pendingFiles: File[],
+  primaryPendingIndex: number | null
+) => {
+  const submittedMode = formMode;
 
-    setFormSubmitting(true);
-    setFormError("");
+  if (!submittedMode) return;
 
-    try {
-      if (formMode === "create") {
-        await productService.createProduct(payload);
+  if (submittedMode === "edit" && !editingProduct) {
+    setFormError("The product being edited could not be found.");
+    return;
+  }
 
-        setActionSuccess(
-          `${payload.name} has been created successfully.`
-        );
-      } else {
-        if (!editingProduct) return;
+  setFormSubmitting(true);
+  setFormError("");
 
-        await productService.updateProduct(
-          editingProduct.id,
-          payload
-        );
+  let savedProduct: Product;
 
-        setActionSuccess(
-          `${payload.name} has been updated successfully.`
-        );
-      }
-
-      // The save succeeded. Close the form independently
-      // of the subsequent catalogue refresh.
-      setFormMode(null);
-      setEditingProduct(null);
-      setActionError("");
-      setError("");
-      setLoading(true);
-
-      // New products should appear on the first page.
-      if (formMode === "create" && page !== 1) {
-        setPage(1);
-        return;
-      }
-
-      // Refresh the catalogue without treating a refresh
-      // failure as a failed product save.
-      try {
-        const data = await loadProducts();
-
-        setProducts(data.results);
-        setPagination(data);
-      } catch (refreshError) {
-        console.error(
-          "Product saved, but catalogue refresh failed:",
-          refreshError
-        );
-
-        setError(
-          "The product was saved, but the catalogue couldn't be refreshed. Please try again."
-        );
-      }
-    } catch (error) {
-      console.error("Product save failed:", error);
-
-      setFormError(getProductActionError(error));
-    } finally {
-      setFormSubmitting(false);
-      setLoading(false);
+  try {
+    if (submittedMode === "create") {
+      savedProduct = await productService.createProduct(payload);
+    } else {
+      savedProduct = await productService.updateProduct(
+        editingProduct!.id,
+        payload
+      );
     }
+  } catch (error) {
+    console.error("Product save failed:", error);
+    setFormError(getProductActionError(error));
+    setFormSubmitting(false);
+    return;
+  }
+
+  // The product has been saved. Close the form before uploading
+  // images so a failed upload cannot cause the product to be
+  // submitted again accidentally.
+  setFormMode(null);
+  setEditingProduct(null);
+  setActionError("");
+  setActionSuccess("");
+  setError("");
+  setLoading(true);
+
+  const productName = savedProduct.name;
+
+  let uploadedCount = 0;
+  let failedCount = 0;
+
+  const existingImageCount = (savedProduct.images ?? []).filter(
+    (image) => !image.is_archived
+  ).length;
+
+  // Upload sequentially to preserve the selected display order.
+  for (let index = 0; index < pendingFiles.length; index += 1) {
+    try {
+      await productService.uploadProductImage(
+        savedProduct.id,
+        pendingFiles[index],
+        {
+          display_order: existingImageCount + index,
+          ...(primaryPendingIndex === index
+            ? { is_primary: true }
+            : {}),
+        }
+      );
+
+      uploadedCount += 1;
+    } catch (error) {
+      console.error(
+        `Failed to upload product image ${pendingFiles[index].name}:`,
+        error
+      );
+
+      failedCount += 1;
+    }
+  }
+
+  if (failedCount > 0) {
+    setActionError(
+      `${productName} was saved, but ${failedCount} image(s) could not be uploaded.`
+    );
+  } else if (uploadedCount > 0) {
+    setActionSuccess(
+      `${productName} was saved and ${uploadedCount} image(s) uploaded successfully.`
+    );
+  } else {
+    setActionSuccess(
+      `${productName} has been ${
+        submittedMode === "create" ? "created" : "updated"
+      } successfully.`
+    );
+  }
+
+  // Build the same catalogue filters used by loadProducts().
+  const params: ProductListParams = {
+    page: submittedMode === "create" ? 1 : page,
   };
+
+  if (filters.search.trim()) {
+    params.search = filters.search.trim();
+  }
+
+  if (filters.category) {
+    params.category = Number(filters.category);
+  }
+
+  if (filters.status === "active") {
+    params.is_active = true;
+    params.is_archived = false;
+  } else if (filters.status === "inactive") {
+    params.is_active = false;
+    params.is_archived = false;
+  } else if (filters.status === "archived") {
+    params.is_archived = true;
+  }
+
+  try {
+    const data = await productService.getProducts(params);
+
+    setProducts(data.results);
+    setPagination(data);
+
+    if (submittedMode === "create" && page !== 1) {
+      setPage(1);
+    }
+
+    setError("");
+  } catch (refreshError) {
+    console.error("Catalogue refresh failed:", refreshError);
+
+    setError(
+      "The product was saved, but the catalogue couldn't be refreshed. Please try again."
+    );
+  } finally {
+    setLoading(false);
+    setFormSubmitting(false);
+  }
+};
 
   // Activate, deactivate, archive or restore a product.
   const handleLifecycleChange = async (
