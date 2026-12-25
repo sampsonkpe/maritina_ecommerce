@@ -1,12 +1,11 @@
 // frontend/src/pages/Admin/AdminInventoryPage.tsx
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { productService } from "../../services/productService";
 
 import type {
   InventoryAlert,
-  Product,
   ProductSettings,
   ProductVariant,
 } from "../../types/product";
@@ -16,6 +15,8 @@ import PageContainer from "../../components/common/PageContainer";
 import LoadingState from "../../components/common/LoadingState";
 import Alert from "../../components/common/Alert";
 import Button from "../../components/common/Button";
+import Input from "../../components/common/Input";
+import Select from "../../components/common/Select";
 
 type StockFilter =
   | "all"
@@ -36,6 +37,25 @@ interface MetricCardProps {
 }
 
 const PAGE_SIZE = 10;
+
+async function fetchAllPages<T>(
+  fetchPage: (page: number) => Promise<{
+    results: T[];
+    next?: string | null;
+  }>
+): Promise<T[]> {
+  const results: T[] = [];
+  let page = 1;
+  let hasNextPage = true;
+
+  while (hasNextPage) {
+    const response = await fetchPage(page++);
+    results.push(...response.results);
+    hasNextPage = Boolean(response.next);
+  }
+
+  return results;
+}
 
 const inputClasses = `
   min-h-11 w-full rounded-xl
@@ -81,6 +101,52 @@ function MetricCard({
   );
 }
 
+interface StockEditorProps {
+  value: string;
+  onChange: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  saving: boolean;
+  mobile?: boolean;
+  label?: string;
+}
+
+function StockEditor({
+  value,
+  onChange,
+  onSave,
+  onCancel,
+  saving,
+  mobile = false,
+  label = "New stock quantity",
+}: StockEditorProps) {
+  return (
+    <div className={mobile ? "space-y-3" : "flex min-w-56 items-center gap-2"}>
+      <input
+        type="number"
+        min="0"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={label}
+        className={mobile ? inputClasses : `${inputClasses} w-24`}
+      />
+      <div className={mobile ? "flex gap-2" : "contents"}>
+        <Button className={mobile ? "flex-1" : ""} onClick={onSave} disabled={saving}>
+          Save
+        </Button>
+        <Button
+          className={mobile ? "flex-1" : ""}
+          variant="secondary"
+          onClick={onCancel}
+          disabled={saving}
+        >
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function formatCurrency(price: string) {
   const value = Number(price);
 
@@ -117,31 +183,15 @@ function getStockStatus(
   return "in_stock";
 }
 
-function getStockLabel(status: StockFilter) {
-  switch (status) {
-    case "in_stock":
-      return "In stock";
-    case "low_stock":
-      return "Low stock";
-    case "out_of_stock":
-      return "Out of stock";
-    default:
-      return "";
-  }
-}
-
-function getStockColour(status: StockFilter) {
-  switch (status) {
-    case "in_stock":
-      return "text-(--color-success)";
-    case "low_stock":
-      return "text-(--color-warning)";
-    case "out_of_stock":
-      return "text-(--color-error)";
-    default:
-      return "text-(--color-text-muted)";
-  }
-}
+const STOCK_STATUS: Record<
+  StockFilter,
+  { label: string; colour: string }
+> = {
+  all: { label: "", colour: "text-(--color-text-muted)" },
+  in_stock: { label: "In stock", colour: "text-(--color-success)" },
+  low_stock: { label: "Low stock", colour: "text-(--color-warning)" },
+  out_of_stock: { label: "Out of stock", colour: "text-(--color-error)" },
+};
 
 function getAlertStatusLabel(status: AlertStatus) {
   switch (status) {
@@ -199,37 +249,20 @@ export default function AdminInventoryPage() {
     useState<AlertStatus | "ALL">("OPEN");
 
   const [page, setPage] = useState(1);
+  const scrollTargetVariantId = useRef<number | null>(null);
 
   const [adjustingId, setAdjustingId] = useState<number | null>(null);
   const [stockDraft, setStockDraft] = useState("");
   const [savingStock, setSavingStock] = useState(false);
 
-  const [savingAlertId, setSavingAlertId] = useState<number | null>(null);
-
   const [thresholdDraft, setThresholdDraft] = useState("10");
   const [editingSettings, setEditingSettings] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  /* =========================================================
-     LOAD INVENTORY
-  ========================================================= */
-
   const loadProducts = useCallback(async () => {
-    let currentPage = 1;
-    let hasNextPage = true;
-
-    const products: Product[] = [];
-
-    while (hasNextPage) {
-      const response = await productService.getCatalogueProducts({
-        page: currentPage,
-      });
-
-      products.push(...response.results);
-
-      hasNextPage = Boolean(response.next);
-      currentPage += 1;
-    }
+    const products = await fetchAllPages((page) =>
+      productService.getCatalogueProducts({ page })
+    );
 
     return products.flatMap((product) =>
       (product.variants ?? []).map((variant) => ({
@@ -239,28 +272,16 @@ export default function AdminInventoryPage() {
     );
   }, []);
 
-  const loadAlerts = useCallback(async () => {
-    let currentPage = 1;
-    let hasNextPage = true;
-
-    const results: InventoryAlert[] = [];
-
-    while (hasNextPage) {
-      const response = await productService.getInventoryAlerts({
-        ...(alertFilter !== "ALL"
-          ? { status: alertFilter }
-          : {}),
-        page: currentPage,
-      });
-
-      results.push(...response.results);
-
-      hasNextPage = Boolean(response.next);
-      currentPage += 1;
-    }
-
-    return results;
-  }, [alertFilter]);
+  const loadAlerts = useCallback(
+    () =>
+      fetchAllPages((page) =>
+        productService.getInventoryAlerts({
+          ...(alertFilter !== "ALL" ? { status: alertFilter } : {}),
+          page,
+        })
+      ),
+    [alertFilter]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -338,10 +359,6 @@ export default function AdminInventoryPage() {
     };
   }, [loadAlerts]);
 
-  /* =========================================================
-     INVENTORY STATISTICS
-  ========================================================= */
-
   const inventoryStats = useMemo(() => {
     const totalVariants = variants.length;
 
@@ -402,9 +419,28 @@ export default function AdminInventoryPage() {
       alert.status === "ACKNOWLEDGED"
   ).length;
 
-  /* =========================================================
-     STOCK ADJUSTMENT
-  ========================================================= */
+  useEffect(() => {
+    const targetId = scrollTargetVariantId.current;
+
+    if (targetId === null || adjustingId !== targetId) return;
+
+    const matchingElements = document.querySelectorAll<HTMLElement>(
+      `[data-variant-id="${targetId}"]`
+    );
+
+    const visibleTarget = Array.from(matchingElements).find(
+      (element) => element.getClientRects().length > 0
+    );
+
+    if (!visibleTarget) return;
+
+    visibleTarget.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+
+    scrollTargetVariantId.current = null;
+  }, [paginatedVariants, adjustingId]);
 
   const openStockAdjustment = (variant: InventoryVariant) => {
     setAdjustingId(variant.id);
@@ -439,29 +475,34 @@ export default function AdminInventoryPage() {
     setActionSuccess("");
 
     try {
-      const updatedVariant =
-        await productService.adjustVariantStock(
-          variantId,
-          stock
-        );
-
-      setVariants((current) =>
-        current.map((variant) =>
-          variant.id === variantId
-            ? { ...variant, ...updatedVariant }
-            : variant
-        )
+      await productService.adjustVariantStock(
+        variantId,
+        stock
       );
 
       setAdjustingId(null);
       setStockDraft("");
+      setActionSuccess("Stock quantity updated successfully.");
 
-      setActionSuccess(
-        "Stock quantity updated successfully."
-      );
+      // The backend synchronises alert status automatically
+      // as part of the stock adjustment.
+      try {
+        const [updatedVariants, updatedAlerts] = await Promise.all([
+          loadProducts(),
+          loadAlerts(),
+        ]);
 
-      const updatedAlerts = await loadAlerts();
-      setAlerts(updatedAlerts);
+        setVariants(updatedVariants);
+        setAlerts(updatedAlerts);
+      } catch (refreshError) {
+        console.error(
+          "Inventory refresh after stock adjustment failed:",
+          refreshError
+        );
+        setActionError(
+          "Stock was updated, but inventory and alerts could not be refreshed. Please refresh the page."
+        );
+      }
     } catch (error) {
       console.error("Stock adjustment failed:", error);
 
@@ -476,54 +517,33 @@ export default function AdminInventoryPage() {
     }
   };
 
-  /* =========================================================
-     ALERT ACTIONS
-  ========================================================= */
+  const handleAlertResolve = (alert: InventoryAlert) => {
+    const variant = variants.find(
+      (item) => item.id === alert.variant
+    );
 
-  const handleAlertAction = async (
-    alert: InventoryAlert,
-    action: "acknowledge" | "resolve"
-  ) => {
-    setSavingAlertId(alert.id);
-    setActionError("");
-    setActionSuccess("");
-
-    try {
-      if (action === "acknowledge") {
-        await productService.acknowledgeInventoryAlert(
-          alert.id
-        );
-      } else {
-        await productService.resolveInventoryAlert(
-          alert.id
-        );
-      }
-
-      const updatedAlerts = await loadAlerts();
-      setAlerts(updatedAlerts);
-
-      setActionSuccess(
-        action === "acknowledge"
-          ? "Alert acknowledged successfully."
-          : "Alert resolved successfully."
-      );
-    } catch (error) {
-      console.error("Inventory alert action failed:", error);
-
+    if (!variant) {
       setActionError(
-        getErrorMessage(
-          error,
-          "Unable to update inventory alert."
-        )
+        "The product variant for this alert could not be found in the current inventory."
       );
-    } finally {
-      setSavingAlertId(null);
+      setActionSuccess("");
+      return;
     }
-  };
 
-  /* =========================================================
-     INVENTORY SETTINGS
-  ========================================================= */
+    // Clear filters and move to the page containing this variant
+    // so the existing inline stock editor is visible.
+    const variantIndex = variants.findIndex(
+      (item) => item.id === variant.id
+    );
+
+    scrollTargetVariantId.current = variant.id;
+
+    setSearch("");
+    setStockFilter("all");
+    setPage(Math.floor(variantIndex / PAGE_SIZE) + 1);
+
+    openStockAdjustment(variant);
+  };
 
   const handleSettingsEdit = () => {
     setThresholdDraft(
@@ -595,10 +615,6 @@ export default function AdminInventoryPage() {
     }
   };
 
-  /* =========================================================
-     LOADING AND ERROR STATES
-  ========================================================= */
-
   if (loading) {
     return (
       <LoadingState
@@ -621,10 +637,6 @@ export default function AdminInventoryPage() {
     );
   }
 
-  /* =========================================================
-     PAGE
-  ========================================================= */
-
   return (
     <PageContainer>
       <div className="mb-8">
@@ -639,10 +651,14 @@ export default function AdminInventoryPage() {
       </div>
 
       {(actionError || actionSuccess) && (
-        <div className="mb-6">
-          <Alert
-            message={actionError || actionSuccess}
-          />
+        <div className="mb-6 space-y-3">
+          {actionError && (
+            <Alert message={actionError} variant="error" />
+          )}
+
+          {actionSuccess && (
+            <Alert message={actionSuccess} variant="success" />
+          )}
         </div>
       )}
 
@@ -657,7 +673,7 @@ export default function AdminInventoryPage() {
           <MetricCard
             title="Total Variants"
             value={inventoryStats.totalVariants}
-            description="Across the product catalogue"
+            description="Across Catalogue"
           />
 
           <MetricCard
@@ -669,7 +685,7 @@ export default function AdminInventoryPage() {
           <MetricCard
             title="Low Stock"
             value={inventoryStats.lowStock}
-            description="Available stock at or below threshold"
+            description="Variants below threshold"
           />
 
           <MetricCard
@@ -697,52 +713,32 @@ export default function AdminInventoryPage() {
           {/* FILTERS */}
 
           <div className="grid gap-4 border-b border-(--color-border) p-4 sm:grid-cols-2 sm:p-5">
-            <div>
-              <label
-                htmlFor="inventory-search"
-                className="mb-2 block text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)"
-              >
-                Search Inventory
-              </label>
+            <Input
+              label="Search inventory"
+              name="inventory-search"
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search product or variant..."
+            />
 
-              <input
-                id="inventory-search"
-                type="search"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search product or variant..."
-                className={inputClasses}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="stock-filter"
-                className="mb-2 block text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)"
-              >
-                Stock Status
-              </label>
-
-              <select
-                id="stock-filter"
-                value={stockFilter}
-                onChange={(event) => {
-                  setStockFilter(
-                    event.target.value as StockFilter
-                  );
-                  setPage(1);
-                }}
-                className={inputClasses}
-              >
-                <option value="all">All stock levels</option>
-                <option value="in_stock">In stock</option>
-                <option value="low_stock">Low stock</option>
-                <option value="out_of_stock">Out of stock</option>
-              </select>
-            </div>
+            <Select
+              label="Stock status"
+              name="stock-filter"
+              value={stockFilter}
+              onChange={(event) => {
+                setStockFilter(event.target.value as StockFilter);
+                setPage(1);
+              }}
+            >
+              <option value="all">All stock levels</option>
+              <option value="in_stock">In stock</option>
+              <option value="low_stock">Low stock</option>
+              <option value="out_of_stock">Out of stock</option>
+            </Select>
           </div>
 
           {filteredVariants.length === 0 ? (
@@ -793,6 +789,7 @@ export default function AdminInventoryPage() {
                       return (
                         <tr
                           key={variant.id}
+                          data-variant-id={variant.id}
                           className="transition-colors hover:bg-(--color-surface-muted)/50"
                         >
                           <td className="px-5 py-4">
@@ -823,43 +820,22 @@ export default function AdminInventoryPage() {
 
                           <td className="px-5 py-4">
                             <span
-                              className={`whitespace-nowrap text-sm font-medium ${getStockColour(status)}`}
+                              className={`whitespace-nowrap text-sm font-medium ${STOCK_STATUS[status].colour}`}
                             >
-                              {getStockLabel(status)}
+                              {STOCK_STATUS[status].label}
                             </span>
                           </td>
 
                           <td className="px-5 py-4">
                             {isAdjusting ? (
-                              <div className="flex min-w-56 items-center gap-2">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={stockDraft}
-                                  onChange={(event) =>
-                                    setStockDraft(event.target.value)
-                                  }
-                                  aria-label={`New stock for ${variant.productName} ${variant.name}`}
-                                  className={`${inputClasses} w-24`}
-                                />
-
-                                <Button
-                                  onClick={() =>
-                                    handleStockAdjustment(variant.id)
-                                  }
-                                  disabled={savingStock}
-                                >
-                                  Save
-                                </Button>
-
-                                <Button
-                                  variant="secondary"
-                                  onClick={cancelStockAdjustment}
-                                  disabled={savingStock}
-                                >
-                                  Cancel
-                                </Button>
-                              </div>
+                              <StockEditor
+                                value={stockDraft}
+                                onChange={setStockDraft}
+                                onSave={() => handleStockAdjustment(variant.id)}
+                                onCancel={cancelStockAdjustment}
+                                saving={savingStock}
+                                label={`New stock for ${variant.productName} ${variant.name}`}
+                              />
                             ) : (
                               <Button
                                 variant="secondary"
@@ -893,6 +869,7 @@ export default function AdminInventoryPage() {
                   return (
                     <article
                       key={variant.id}
+                      data-variant-id={variant.id}
                       className="space-y-4 p-4"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -907,9 +884,9 @@ export default function AdminInventoryPage() {
                         </div>
 
                         <span
-                          className={`shrink-0 text-xs font-semibold ${getStockColour(status)}`}
+                          className={`shrink-0 text-xs font-semibold ${STOCK_STATUS[status].colour}`}
                         >
-                          {getStockLabel(status)}
+                          {STOCK_STATUS[status].label}
                         </span>
                       </div>
 
@@ -952,39 +929,14 @@ export default function AdminInventoryPage() {
                       </div>
 
                       {isAdjusting ? (
-                        <div className="space-y-3">
-                          <input
-                            type="number"
-                            min="0"
-                            value={stockDraft}
-                            onChange={(event) =>
-                              setStockDraft(event.target.value)
-                            }
-                            aria-label="New stock quantity"
-                            className={inputClasses}
-                          />
-
-                          <div className="flex gap-2">
-                            <Button
-                              className="flex-1"
-                              onClick={() =>
-                                handleStockAdjustment(variant.id)
-                              }
-                              disabled={savingStock}
-                            >
-                              Save
-                            </Button>
-
-                            <Button
-                              className="flex-1"
-                              variant="secondary"
-                              onClick={cancelStockAdjustment}
-                              disabled={savingStock}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </div>
+                        <StockEditor
+                          mobile
+                          value={stockDraft}
+                          onChange={setStockDraft}
+                          onSave={() => handleStockAdjustment(variant.id)}
+                          onCancel={cancelStockAdjustment}
+                          saving={savingStock}
+                        />
                       ) : (
                         <Button
                           className="w-full"
@@ -1063,30 +1015,18 @@ export default function AdminInventoryPage() {
           </div>
 
           <div className="w-full sm:w-56">
-            <label
-              htmlFor="alert-filter"
-              className="mb-2 block text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)"
-            >
-              Alert Status
-            </label>
-
-            <select
-              id="alert-filter"
+            <Select
+              label="Alert status"
+              name="alert-filter"
               value={alertFilter}
               onChange={(event) =>
-                setAlertFilter(
-                  event.target.value as AlertStatus | "ALL"
-                )
+                setAlertFilter(event.target.value as AlertStatus | "ALL")
               }
-              className={inputClasses}
             >
               <option value="OPEN">Open</option>
-              <option value="ACKNOWLEDGED">
-                Acknowledged
-              </option>
               <option value="RESOLVED">Resolved</option>
               <option value="ALL">All statuses</option>
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -1132,33 +1072,18 @@ export default function AdminInventoryPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                    <span className="mr-1 text-xs font-medium text-(--color-text-muted)">
-                      {getAlertStatusLabel(alert.status)}
-                    </span>
-
-                    {alert.status === "OPEN" && (
-                      <Button
-                        variant="secondary"
-                        onClick={() =>
-                          handleAlertAction(
-                            alert,
-                            "acknowledge"
-                          )
-                        }
-                        disabled={savingAlertId === alert.id}
-                      >
-                        Acknowledge
-                      </Button>
+                    {alert.status === "RESOLVED" && (
+                      <span className="mr-1 text-xs font-medium text-(--color-text-muted)">
+                        {getAlertStatusLabel(alert.status)}
+                      </span>
                     )}
 
                     {(alert.status === "OPEN" ||
                       alert.status === "ACKNOWLEDGED") && (
                       <Button
                         variant="secondary"
-                        onClick={() =>
-                          handleAlertAction(alert, "resolve")
-                        }
-                        disabled={savingAlertId === alert.id}
+                        onClick={() => handleAlertResolve(alert)}
+                        disabled={savingStock}
                       >
                         Resolve
                       </Button>
