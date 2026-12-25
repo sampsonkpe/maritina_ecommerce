@@ -23,7 +23,6 @@ export interface ProductVariant {
   name: string;
   price: string;
   stock: number;
-  low_stock_threshold: number | null;
   effective_low_stock_threshold: number;
   is_available: boolean;
   reserved_stock: number;
@@ -56,7 +55,6 @@ export interface ProductVariantInput {
   name?: string;
   price?: string;
   stock?: number;
-  low_stock_threshold?: number | null;
 }
 
 export interface ProductWritePayload {

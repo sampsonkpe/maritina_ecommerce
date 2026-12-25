@@ -17,6 +17,7 @@ from .models import (
     InventoryAlert,
     AvailabilitySubscription,
     ProductEnquiry,
+    ProductSettings,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,12 +43,14 @@ class InventoryAlertService:
             0,
         )
 
+        threshold = ProductSettings.get_solo().low_stock_threshold
+
         current_alert_type = None
 
         if available_stock == 0:
             current_alert_type = InventoryAlert.AlertType.OUT_OF_STOCK
 
-        elif available_stock <= variant.effective_low_stock_threshold:
+        elif available_stock <= threshold:
             current_alert_type = InventoryAlert.AlertType.LOW_STOCK
 
         active_statuses = [
@@ -80,9 +83,7 @@ class InventoryAlertService:
                 variant=variant,
                 alert_type=current_alert_type,
                 stock_at_creation=variant.stock,
-                threshold_at_creation=(
-                    variant.effective_low_stock_threshold
-                ),
+                threshold_at_creation=threshold,
             )
 
         return alert

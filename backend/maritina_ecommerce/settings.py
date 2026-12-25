@@ -200,6 +200,3 @@ EMAIL_BACKEND = (
 )
 
 DEFAULT_FROM_EMAIL = "KAHWƐ by Maritina Foods <no-reply@kahwe.local>"
-
-# Low stock threshold for products
-PRODUCT_LOW_STOCK_THRESHOLD = 5

@@ -6,7 +6,7 @@ from apps.common.cloudinary import upload_image
 
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
-from .forms import CategoryAdminForm, ProductImageAdminForm
+from .forms import CategoryAdminForm, ProductImageAdminForm, ProductVariantAdminForm
 
 from .models import (
     Category,
@@ -100,17 +100,16 @@ class CategoryAdmin(admin.ModelAdmin):
 # Product inlines
 # ---------------------------------------------------------------------------
 
+
 class ProductVariantInline(admin.TabularInline):
     model = ProductVariant
+    form = ProductVariantAdminForm
 
     extra = 1
     min_num = 1
     validate_min = True
 
-    # Stock must only be changed through the inventory adjustment service.
-    # Availability is derived automatically from stock.
     readonly_fields = (
-        "stock",
         "is_available",
     )
 
@@ -118,11 +117,9 @@ class ProductVariantInline(admin.TabularInline):
         "name",
         "price",
         "stock",
-        "low_stock_threshold",
         "is_available",
     )
 
-    # Prevent deletion from bypassing related-record safeguards.
     can_delete = False
 
 
@@ -173,41 +170,59 @@ class ProductAdmin(admin.ModelAdmin):
 
         super().save_model(request, obj, form, change)
 
+    @transaction.atomic
     def save_formset(self, request, form, formset, change):
         instances = formset.save(commit=False)
 
         for obj in formset.deleted_objects:
             obj.delete()
 
-        saved_variants = []
-
         for instance in instances:
+            if not isinstance(instance, ProductVariant):
+                instance.save()
+                continue
+
+            submitted_stock = instance.stock
+
+            if instance.pk:
+                previous_stock = ProductVariant.objects.get(
+                    pk=instance.pk,
+                ).stock
+            else:
+                previous_stock = 0
+
+            # Save other variant fields without directly changing stock.
+            instance.stock = previous_stock
             instance.save()
 
-            if isinstance(instance, ProductVariant):
-                saved_variants.append(instance)
+            # Delegate stock changes to the inventory service.
+            if submitted_stock != previous_stock:
+                ProductService.adjust_stock(
+                    instance,
+                    submitted_stock,
+                )
+            else:
+                InventoryAlertService.sync_variant_alerts(
+                    instance,
+                )
 
         formset.save_m2m()
-
-        # Recalculate inventory alerts after variant creation
-        # or changes to its low-stock threshold.
-        for variant in saved_variants:
-            InventoryAlertService.sync_variant_alerts(variant)
 
 
 # ---------------------------------------------------------------------------
 # Product Variant
 # ---------------------------------------------------------------------------
 
+
 @admin.register(ProductVariant)
 class ProductVariantAdmin(admin.ModelAdmin):
+    form = ProductVariantAdminForm
+
     list_display = [
         "product",
         "name",
         "price",
         "stock",
-        "low_stock_threshold",
-        "effective_low_stock_threshold",
         "is_available",
         "is_low_stock",
     ]
@@ -222,16 +237,31 @@ class ProductVariantAdmin(admin.ModelAdmin):
         "name",
     ]
 
-    # Stock and availability must not be edited directly.
     readonly_fields = [
-        "stock",
         "is_available",
     ]
 
+    @transaction.atomic
     def save_model(self, request, obj, form, change):
+        submitted_stock = obj.stock
+
+        if change:
+            previous_stock = ProductVariant.objects.get(
+                pk=obj.pk,
+            ).stock
+        else:
+            previous_stock = 0
+
+        obj.stock = previous_stock
         super().save_model(request, obj, form, change)
 
-        InventoryAlertService.sync_variant_alerts(obj)
+        if submitted_stock != previous_stock:
+            ProductService.adjust_stock(
+                obj,
+                submitted_stock,
+            )
+        else:
+            InventoryAlertService.sync_variant_alerts(obj)
 
 
 # ---------------------------------------------------------------------------
@@ -468,11 +498,9 @@ class ProductSettingsAdmin(admin.ModelAdmin):
 
         super().save_model(request, obj, form, change)
 
-        # Only variants inheriting the global threshold are affected.
+        # The global threshold applies to every product variant.
         if previous_threshold != obj.low_stock_threshold:
-            variants = ProductVariant.objects.filter(
-                low_stock_threshold__isnull=True,
-            )
+            variants = ProductVariant.objects.all()
 
             for variant in variants.iterator():
                 InventoryAlertService.sync_variant_alerts(variant)

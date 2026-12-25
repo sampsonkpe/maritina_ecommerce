@@ -268,8 +268,6 @@ class ProductImage(models.Model):
 
 
 class ProductVariant(models.Model):
-    DEFAULT_LOW_STOCK_THRESHOLD = 5
-
     product = models.ForeignKey(
         Product,
         on_delete=models.CASCADE,
@@ -287,15 +285,6 @@ class ProductVariant(models.Model):
         default=0,
     )
 
-    # Null means use the global threshold.
-    low_stock_threshold = models.PositiveIntegerField(
-        null=True,
-        blank=True,
-        help_text=(
-            "Leave blank to use the global low-stock threshold."
-        ),
-    )
-
     is_available = models.BooleanField(
         default=True,
     )
@@ -305,16 +294,15 @@ class ProductVariant(models.Model):
 
     @property
     def effective_low_stock_threshold(self):
-        if self.low_stock_threshold is not None:
-            return self.low_stock_threshold
-
         return ProductSettings.get_solo().low_stock_threshold
 
     @property
     def available_stock(self):
         from apps.checkout.services import CheckoutService
 
-        reserved_stock = CheckoutService.get_reserved_quantity(self.pk)
+        reserved_stock = CheckoutService.get_reserved_quantity(
+            self.pk
+        )
 
         return max(self.stock - reserved_stock, 0)
 
@@ -530,10 +518,10 @@ class ProductEnquiry(models.Model):
 
 class ProductSettings(models.Model):
     low_stock_threshold = models.PositiveIntegerField(
-        default=5,
+        default=10,
         help_text=(
-            "Default stock quantity at which a product "
-            "variant is considered low in stock."
+            "Default stock quantity at which all product "
+            "variants are considered low in stock."
         ),
     )
 

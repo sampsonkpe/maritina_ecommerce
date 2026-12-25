@@ -1,6 +1,10 @@
 from django import forms
 
-from .models import Category, ProductImage
+from .models import (
+    Category,
+    ProductImage,
+    ProductVariant,
+)
 
 
 class CategoryAdminForm(forms.ModelForm):
@@ -39,3 +43,20 @@ class ProductImageAdminForm(forms.ModelForm):
             "is_archived",
             "display_order",
         ]
+
+
+class ProductVariantAdminForm(forms.ModelForm):
+
+    stock = forms.IntegerField(
+        min_value=0,
+        required=True,
+        label="Stock",
+        help_text=(
+            "Enter the new stock quantity. "
+            "Stock adjustments are validated against active reservations."
+        ),
+    )
+
+    class Meta:
+        model = ProductVariant
+        fields = "__all__"

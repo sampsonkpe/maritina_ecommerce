@@ -3,7 +3,6 @@
 from django.db.models import (
     Prefetch,
     F,
-    Q,
     IntegerField,
     OuterRef,
     Subquery,
@@ -485,9 +484,7 @@ class ProductSettingsView(APIView):
         settings = serializer.save()
 
         if settings.low_stock_threshold != previous_threshold:
-            variants = ProductVariant.objects.filter(
-                low_stock_threshold__isnull=True,
-            ).iterator()
+            variants = ProductVariant.objects.all().iterator()
 
             for variant in variants:
                 InventoryAlertService.sync_variant_alerts(variant)
@@ -535,16 +532,9 @@ class LowStockVariantsView(ListAPIView):
 
         return (
             get_variant_queryset()
-            .filter(calculated_available_stock__gt=0)
             .filter(
-                Q(
-                    low_stock_threshold__isnull=True,
-                    calculated_available_stock__lte=global_threshold,
-                )
-                | Q(
-                    low_stock_threshold__isnull=False,
-                    calculated_available_stock__lte=F("low_stock_threshold"),
-                )
+                calculated_available_stock__gt=0,
+                calculated_available_stock__lte=global_threshold,
             )
             .select_related("product", "product__category")
             .order_by(

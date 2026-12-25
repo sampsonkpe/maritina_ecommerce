@@ -93,7 +93,6 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "name",
             "price",
             "stock",
-            "low_stock_threshold",
             "effective_low_stock_threshold",
             "is_available",
             "reserved_stock",
@@ -133,11 +132,10 @@ class ProductVariantSerializer(serializers.ModelSerializer):
 
     def get_is_low_stock(self, obj):
         available_stock = self.get_available_stock(obj)
-        threshold = obj.effective_low_stock_threshold
 
         return (
             available_stock > 0
-            and available_stock <= threshold
+            and available_stock <= obj.effective_low_stock_threshold
         )
 
 
@@ -158,16 +156,11 @@ class ProductVariantInputSerializer(serializers.ModelSerializer):
             "name",
             "price",
             "stock",
-            "low_stock_threshold",
         ]
         extra_kwargs = {
             "name": {"required": False},
             "price": {"required": False},
             "stock": {"required": False},
-            "low_stock_threshold": {
-                "required": False,
-                "allow_null": True,
-            },
         }
 
     def validate(self, attrs):
@@ -175,6 +168,7 @@ class ProductVariantInputSerializer(serializers.ModelSerializer):
 
         if variant_id is None:
             required_fields = ["name", "price", "stock"]
+
             missing_fields = [
                 field
                 for field in required_fields
@@ -183,12 +177,13 @@ class ProductVariantInputSerializer(serializers.ModelSerializer):
 
             if missing_fields:
                 raise serializers.ValidationError({
-                    field: "This field is required when creating a variant."
+                    field: (
+                        "This field is required when creating a variant."
+                    )
                     for field in missing_fields
                 })
 
         return attrs
-
 
 
 class ProductSerializer(serializers.ModelSerializer):
