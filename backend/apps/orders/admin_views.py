@@ -1,16 +1,52 @@
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
+from rest_framework import status
+from rest_framework.generics import (
+    ListAPIView,
+    RetrieveAPIView,
+)
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status
 
+from apps.common.pagination import StandardResultsSetPagination
 from apps.users.permissions import IsAdminUser
 
 from .models import Order
-from .serializers import OrderSerializer
+from .serializers import (
+    OrderSerializer,
+    AdminGuestOrderSerializer,
+)
 from .services import OrderService
 
 from apps.common.constants import STATUS_CANCELLED
+
+
+def get_guest_orders_queryset():
+    """
+    Return guest-originated orders, including orders
+    subsequently claimed by registered customers.
+    """
+
+    return (
+        Order.objects
+        .filter(
+            Q(user__isnull=True)
+            | Q(guest_full_name__isnull=False)
+            | Q(guest_email__isnull=False)
+            | Q(guest_phone__isnull=False)
+        )
+        .select_related(
+            "user",
+            "address",
+        )
+        .prefetch_related(
+            "items",
+            "status_history",
+            "payments",
+        )
+        .distinct()
+    )
 
 
 class AdminOrdersView(APIView):
@@ -64,7 +100,8 @@ class UpdateOrderStatusView(APIView):
         except (ValueError, ValidationError) as error:
             message = (
                 error.messages[0]
-                if isinstance(error, ValidationError) and error.messages
+                if isinstance(error, ValidationError)
+                and error.messages
                 else str(error)
             )
 
@@ -129,3 +166,83 @@ class AdminCancelOrderView(APIView):
                 {"error": str(error)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+
+class AdminGuestOrdersView(ListAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AdminGuestOrderSerializer
+    pagination_class = StandardResultsSetPagination
+
+    def get_queryset(self):
+        params = self.request.query_params
+
+        queryset = get_guest_orders_queryset()
+
+        search = params.get("search")
+
+        if search:
+            search_query = (
+                Q(guest_full_name__icontains=search)
+                | Q(guest_email__icontains=search)
+                | Q(guest_phone__icontains=search)
+                | Q(user__full_name__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(user__phone__icontains=search)
+            )
+
+            if search.isdigit():
+                search_query |= Q(id=int(search))
+
+            queryset = queryset.filter(search_query)
+
+        order_status = params.get("status")
+
+        if order_status:
+            queryset = queryset.filter(status=order_status)
+
+        payment_status = params.get("payment_status")
+
+        if payment_status:
+            queryset = queryset.filter(
+                payment_status=payment_status
+            )
+
+        claimed = params.get("claimed")
+
+        if claimed is not None:
+            claimed = claimed.lower()
+
+            if claimed in {"true", "1"}:
+                queryset = queryset.filter(
+                    user__isnull=False
+                )
+
+            elif claimed in {"false", "0"}:
+                queryset = queryset.filter(
+                    user__isnull=True
+                )
+
+        allowed_ordering = {
+            "created_at",
+            "-created_at",
+            "total_amount",
+            "-total_amount",
+        }
+
+        ordering = params.get(
+            "ordering",
+            "-created_at",
+        )
+
+        if ordering not in allowed_ordering:
+            ordering = "-created_at"
+
+        return queryset.order_by(ordering, "-id")
+
+
+class AdminGuestOrderDetailView(RetrieveAPIView):
+    permission_classes = [IsAdminUser]
+    serializer_class = AdminGuestOrderSerializer
+
+    def get_queryset(self):
+        return get_guest_orders_queryset()

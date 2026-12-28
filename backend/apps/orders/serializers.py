@@ -223,3 +223,27 @@ class OrderDetailSerializer(OrderSerializer):
         fields = OrderSerializer.Meta.fields + [
             "status_history",
         ]
+        
+class AdminGuestOrderSerializer(OrderDetailSerializer):
+    is_claimed = serializers.SerializerMethodField()
+    claimed_customer = serializers.SerializerMethodField()
+
+    class Meta(OrderDetailSerializer.Meta):
+        fields = OrderDetailSerializer.Meta.fields + [
+            "is_claimed",
+            "claimed_customer",
+        ]
+
+    def get_is_claimed(self, obj):
+        return obj.user_id is not None
+
+    def get_claimed_customer(self, obj):
+        if not obj.user_id:
+            return None
+
+        return {
+            "id": obj.user_id,
+            "full_name": obj.user.full_name,
+            "email": obj.user.email,
+            "phone": obj.user.phone,
+        }
