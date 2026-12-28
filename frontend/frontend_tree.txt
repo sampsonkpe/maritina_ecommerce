@@ -6,29 +6,8 @@
 ├── package.json
 ├── public
 │   └── images
-│       ├── asaana-02.png
-│       ├── asaana.png
-│       ├── finger-foods.png
-│       ├── grills.png
 │       ├── kahwe-hero.png
-│       ├── kahwe-team.png
-│       ├── kubecake-02.png
-│       ├── kubecake.png
-│       ├── lamugin-02.png
-│       ├── lamugin.png
-│       ├── local-beverages.png
-│       ├── original-plantain-chips-02.png
-│       ├── original-plantain-chips.png
-│       ├── poloo-02.png
-│       ├── poloo-03.png
-│       ├── poloo.png
-│       ├── ripe-plantain-chips-02.png
-│       ├── ripe-plantain-chips.png
-│       ├── sausages-02.png
-│       ├── sausages.png
-│       ├── sobolo-02.png
-│       ├── sobolo.png
-│       └── suya.png
+│       └── kahwe-team.png
 ├── src
 │   ├── api
 │   │   └── axios.ts
@@ -173,4 +152,4 @@
 ├── tsconfig.node.json
 └── vite.config.ts
 
-34 directories, 140 files
+34 directories, 119 files

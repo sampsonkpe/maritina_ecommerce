@@ -186,7 +186,6 @@ export default function ProductForm({
           name: variant.name.trim(),
           price: price.toFixed(2),
           stock,
-          low_stock_threshold: threshold,
         },
       ];
     }
@@ -323,23 +322,6 @@ export default function ProductForm({
               disabled={submitting}
             />
           </div>
-
-          <Input
-            label="Low-stock threshold (optional)"
-            name="low_stock_threshold"
-            type="number"
-            placeholder="Use system default"
-            value={variant.lowStockThreshold}
-            onChange={(event) =>
-              updateVariant(
-                "lowStockThreshold",
-                event.target.value
-              )
-            }
-            min="0"
-            step="1"
-            disabled={submitting}
-          />
         </section>
       )}
 
