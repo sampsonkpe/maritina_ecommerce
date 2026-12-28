@@ -214,3 +214,214 @@ class UserService:
                 "updated_at",
             ]
         )
+
+
+    @staticmethod
+    def list_admin_customers(
+        *,
+        search=None,
+        active=None,
+        email_verified=None,
+        ordering="-created_at",
+    ):
+        from django.db.models import (
+            Count,
+            DecimalField,
+            ExpressionWrapper,
+            F,
+            IntegerField,
+            OuterRef,
+            Subquery,
+            Sum,
+            Value,
+        )
+        from django.db.models.functions import Coalesce
+
+        from apps.orders.models import Order
+        from apps.payments.models import Payment
+        from apps.common.constants import (
+            STATUS_DELIVERED,
+            STATUS_PICKED_UP,
+            STATUS_CANCELLED,
+        )
+
+        completed_statuses = [
+            STATUS_DELIVERED,
+            STATUS_PICKED_UP,
+        ]
+
+        # -------------------------------------------------
+        # Order statistics
+        # -------------------------------------------------
+
+        total_orders = (
+            Order.objects
+            .filter(user_id=OuterRef("pk"))
+            .order_by()
+            .values("user_id")
+            .annotate(total=Count("id"))
+            .values("total")[:1]
+        )
+
+        completed_orders = (
+            Order.objects
+            .filter(
+                user_id=OuterRef("pk"),
+                status__in=completed_statuses,
+            )
+            .order_by()
+            .values("user_id")
+            .annotate(total=Count("id"))
+            .values("total")[:1]
+        )
+
+        cancelled_orders = (
+            Order.objects
+            .filter(
+                user_id=OuterRef("pk"),
+                status=STATUS_CANCELLED,
+            )
+            .order_by()
+            .values("user_id")
+            .annotate(total=Count("id"))
+            .values("total")[:1]
+        )
+
+        # -------------------------------------------------
+        # Net spending from successful payments
+        # -------------------------------------------------
+
+        successful_payment_statuses = [
+            Payment.STATUS_SUCCESS,
+            Payment.STATUS_REFUND_PENDING,
+            Payment.STATUS_REFUNDED,
+            Payment.STATUS_REFUND_FAILED,
+        ]
+
+        net_payment_amount = ExpressionWrapper(
+            F("amount") - F("refunded_amount"),
+            output_field=DecimalField(
+                max_digits=12,
+                decimal_places=2,
+            ),
+        )
+
+        customer_spending = (
+            Payment.objects
+            .filter(
+                order__user_id=OuterRef("pk"),
+                status__in=successful_payment_statuses,
+            )
+            .order_by()
+            .values("order__user_id")
+            .annotate(
+                total=Sum(net_payment_amount),
+            )
+            .values("total")[:1]
+        )
+
+        customers = (
+            User.objects
+            .filter(role="CUSTOMER")
+            .annotate(
+                total_orders=Coalesce(
+                    Subquery(
+                        total_orders,
+                        output_field=IntegerField(),
+                    ),
+                    Value(0),
+                ),
+                completed_orders=Coalesce(
+                    Subquery(
+                        completed_orders,
+                        output_field=IntegerField(),
+                    ),
+                    Value(0),
+                ),
+                cancelled_orders=Coalesce(
+                    Subquery(
+                        cancelled_orders,
+                        output_field=IntegerField(),
+                    ),
+                    Value(0),
+                ),
+                total_spent=Coalesce(
+                    Subquery(
+                        customer_spending,
+                        output_field=DecimalField(
+                            max_digits=12,
+                            decimal_places=2,
+                        ),
+                    ),
+                    Value(
+                        0,
+                        output_field=DecimalField(
+                            max_digits=12,
+                            decimal_places=2,
+                        ),
+                    ),
+                ),
+            )
+        )
+
+        # -------------------------------------------------
+        # Search
+        # -------------------------------------------------
+
+        if search:
+            from django.db.models import Q
+
+            search_query = (
+                Q(full_name__icontains=search)
+                | Q(email__icontains=search)
+                | Q(phone__icontains=search)
+                | Q(username__icontains=search)
+            )
+
+            if search.isdigit():
+                search_query |= Q(id=int(search))
+
+            customers = customers.filter(search_query)
+
+        # -------------------------------------------------
+        # Filters
+        # -------------------------------------------------
+
+        if active is not None:
+            customers = customers.filter(
+                is_active=active,
+            )
+
+        if email_verified is not None:
+            customers = customers.filter(
+                email_verified=email_verified,
+            )
+
+        # -------------------------------------------------
+        # Ordering
+        # -------------------------------------------------
+
+        allowed_ordering = {
+            "created_at",
+            "-created_at",
+            "full_name",
+            "-full_name",
+            "total_orders",
+            "-total_orders",
+            "total_spent",
+            "-total_spent",
+        }
+
+        if ordering not in allowed_ordering:
+            ordering = "-created_at"
+
+        return customers.order_by(ordering, "-id")
+
+
+    @staticmethod
+    def get_admin_customer(customer_id):
+        return (
+            UserService.list_admin_customers()
+            .filter(pk=customer_id)
+            .first()
+        )

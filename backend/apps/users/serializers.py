@@ -101,6 +101,107 @@ class ProfileSerializer(serializers.ModelSerializer):
         return value
 
 
+class AdminCustomerSerializer(serializers.ModelSerializer):
+
+    total_orders = serializers.IntegerField(read_only=True)
+    completed_orders = serializers.IntegerField(read_only=True)
+    cancelled_orders = serializers.IntegerField(read_only=True)
+    total_spent = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        read_only=True,
+    )
+
+    class Meta:
+        model = User
+
+        fields = [
+            "id",
+            "username",
+            "full_name",
+            "email",
+            "phone",
+            "email_verified",
+            "email_verified_at",
+            "is_active",
+            "created_at",
+            "updated_at",
+            "total_orders",
+            "completed_orders",
+            "cancelled_orders",
+            "total_spent",
+        ]
+
+        read_only_fields = fields
+
+
+class AdminCustomerPaymentSerializer(serializers.ModelSerializer):
+    order_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        from apps.payments.models import Payment
+
+        model = Payment
+        fields = [
+            "id",
+            "order_id",
+            "reference",
+            "refund_reference",
+            "amount",
+            "payment_method",
+            "status",
+            "provider",
+            "refunded_amount",
+            "refunded_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class AdminCustomerDetailSerializer(AdminCustomerSerializer):
+    orders = serializers.SerializerMethodField()
+    payments = serializers.SerializerMethodField()
+
+    class Meta(AdminCustomerSerializer.Meta):
+        fields = AdminCustomerSerializer.Meta.fields + [
+            "orders",
+            "payments",
+        ]
+
+    def get_orders(self, obj):
+        from apps.orders.models import Order
+        from apps.orders.serializers import OrderDetailSerializer
+
+        orders = (
+            Order.objects
+            .filter(user=obj)
+            .order_by("-created_at")
+        )
+
+        return OrderDetailSerializer(
+            orders,
+            many=True,
+            context=self.context,
+        ).data
+
+    def get_payments(self, obj):
+        from apps.payments.models import Payment
+
+        payments = (
+            Payment.objects
+            .filter(order__user=obj)
+            .select_related("order")
+            .order_by("-created_at")
+        )
+
+        return AdminCustomerPaymentSerializer(
+            payments,
+            many=True,
+            context=self.context,
+        ).data
+
+
 class ChangePasswordSerializer(serializers.Serializer):
     current_password = serializers.CharField(
         write_only=True,
