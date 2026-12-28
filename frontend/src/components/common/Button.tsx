@@ -7,7 +7,13 @@ import { Link } from "react-router-dom";
 interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
-  variant?: "primary" | "secondary" | "tertiary";
+  variant?:
+    | "primary"
+    | "secondary"
+    | "tertiary"
+    | "success"
+    | "danger"
+    | "warning";
   to?: string;
 }
 
@@ -60,6 +66,27 @@ export default function Button({
       bg-transparent
       text-(--color-text)
       hover:bg-(--color-surface-muted)
+    `,
+    success: `
+      border
+      border-(--color-success-action-border)
+      bg-(--color-success-action)
+      text-(--color-success)
+      hover:bg-(--color-success-action-hover)
+    `,
+    danger: `
+      border
+      border-(--color-danger-action-border)
+      bg-(--color-danger-action)
+      text-(--color-error)
+      hover:bg-(--color-danger-action-hover)
+    `,
+    warning: `
+      border
+      border-(--color-warning)
+      bg-(--color-warning-surface)
+      text-(--color-warning)
+      hover:bg-(--color-warning-hover)
     `,
   };
 

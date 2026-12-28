@@ -93,9 +93,21 @@ function ProductStatus({ product }: { product: Product }) {
   const status = getProductStatus(product);
 
   const styles = {
-    active: "text-(--color-success)",
-    inactive: "text-(--color-text-muted)",
-    archived: "text-(--color-warning)",
+    active: {
+      surface: "bg-(--color-success)/10",
+      text: "text-(--color-success)",
+      dot: "bg-(--color-success)",
+    },
+    inactive: {
+      surface: "bg-(--color-text-muted)/10",
+      text: "text-(--color-text-muted)",
+      dot: "bg-(--color-text-muted)",
+    },
+    archived: {
+      surface: "bg-(--color-warning)/10",
+      text: "text-(--color-warning)",
+      dot: "bg-(--color-warning)",
+    },
   };
 
   const labels = {
@@ -105,7 +117,10 @@ function ProductStatus({ product }: { product: Product }) {
   };
 
   return (
-    <span className={`text-sm font-medium ${styles[status]}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${styles[status].surface} ${styles[status].text}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${styles[status].dot}`} />
       {labels[status]}
     </span>
   );
@@ -164,6 +179,8 @@ export default function AdminProductsPage() {
   const [actionSuccess, setActionSuccess] = useState("");
 
   const [processingId, setProcessingId] = useState<number | null>(null);
+  const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
+  const [bulkProcessing, setBulkProcessing] = useState(false);
 
   const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -235,6 +252,7 @@ export default function AdminProductsPage() {
 
         setProducts(data.results);
         setPagination(data);
+        setSelectedProductIds([]);
         setError("");
       })
       .catch((error) => {
@@ -263,6 +281,7 @@ export default function AdminProductsPage() {
     setActionSuccess("");
     setFormMode(null);
     setEditingProduct(null);
+    setSelectedProductIds([]);
   };
 
   const resetFilters = () => {
@@ -274,6 +293,7 @@ export default function AdminProductsPage() {
     setActionSuccess("");
     setFormMode(null);
     setEditingProduct(null);
+    setSelectedProductIds([]);
   };
 
   /* ================= PRODUCT FORMS ================= */
@@ -513,6 +533,117 @@ export default function AdminProductsPage() {
     }
   };
 
+  /* ================= BULK SELECTION ================= */
+
+  const visibleProductIds = products.map((product) => product.id);
+
+  const allVisibleSelected =
+    visibleProductIds.length > 0 &&
+    visibleProductIds.every((id) => selectedProductIds.includes(id));
+
+  const selectedProducts = products.filter((product) =>
+    selectedProductIds.includes(product.id)
+  );
+
+  const toggleProductSelection = (productId: number) => {
+    setSelectedProductIds((current) =>
+      current.includes(productId)
+        ? current.filter((id) => id !== productId)
+        : [...current, productId]
+    );
+  };
+
+  const toggleSelectAllProducts = () => {
+    if (allVisibleSelected) {
+      setSelectedProductIds((current) =>
+        current.filter((id) => !visibleProductIds.includes(id))
+      );
+    } else {
+      setSelectedProductIds((current) =>
+        Array.from(new Set([...current, ...visibleProductIds]))
+      );
+    }
+  };
+
+  const handleBulkLifecycleChange = async (
+    action: Exclude<ProductLifecycleAction, "restore">
+  ) => {
+    if (selectedProducts.length === 0 || bulkProcessing || actionsDisabled) {
+      return;
+    }
+
+    const eligibleProducts = selectedProducts.filter((product) => {
+      if (product.is_archived) return false;
+      if (action === "activate") return !product.is_active;
+      if (action === "deactivate") return product.is_active;
+      return action === "archive";
+    });
+
+    if (eligibleProducts.length === 0) {
+      setActionError("There are no selected products eligible for this action.");
+      setActionSuccess("");
+      return;
+    }
+
+    const actionLabels = {
+      activate: "activate",
+      deactivate: "deactivate",
+      archive: "archive",
+    };
+
+    const confirmation =
+      `${actionLabels[action].charAt(0).toUpperCase()}${actionLabels[action].slice(1)} ` +
+      `${eligibleProducts.length} selected product${eligibleProducts.length === 1 ? "" : "s"}?`;
+
+    if (!window.confirm(confirmation)) return;
+
+    const executeAction = {
+      activate: productService.activateProduct,
+      deactivate: productService.deactivateProduct,
+      archive: productService.archiveProduct,
+    }[action];
+
+    setBulkProcessing(true);
+    setActionError("");
+    setActionSuccess("");
+
+    try {
+      const results = await Promise.allSettled(
+        eligibleProducts.map((product) => executeAction(product.id))
+      );
+
+      const successfulCount = results.filter(
+        (result) => result.status === "fulfilled"
+      ).length;
+      const failedCount = results.length - successfulCount;
+
+      if (successfulCount > 0) {
+        setActionSuccess(
+          `${successfulCount} product${successfulCount === 1 ? "" : "s"} ${action === "archive" ? "archived" : `${action}d`} successfully.`
+        );
+      }
+
+      if (failedCount > 0) {
+        setActionError(
+          `${failedCount} product${failedCount === 1 ? "" : "s"} could not be ${action === "archive" ? "archived" : `${action}d`}. Please review the catalogue and try again.`
+        );
+      }
+
+      setLoading(true);
+      const data = await loadProducts();
+      setProducts(data.results);
+      setPagination(data);
+      setSelectedProductIds([]);
+      setError("");
+    } catch (error) {
+      console.error("Bulk product lifecycle action failed:", error);
+      setActionError(getProductActionError(error));
+    } finally {
+      setLoading(false);
+      setBulkProcessing(false);
+    }
+  };
+
   /* ================= DERIVED STATE ================= */
 
   const totalPages = pagination
@@ -528,6 +659,7 @@ export default function AdminProductsPage() {
     processingId !== null ||
     loadingProductId !== null ||
     formSubmitting ||
+    bulkProcessing ||
     formMode !== null;
 
   /* ================= SHARED PRODUCT ACTIONS ================= */
@@ -538,9 +670,37 @@ export default function AdminProductsPage() {
 
     if (isProcessing) {
       return (
-        <Button variant="secondary" disabled className={mobile ? "col-span-2" : ""}>
+        <Button
+          variant="secondary"
+          disabled
+          className={mobile ? "col-span-2 w-full" : "whitespace-nowrap"}
+        >
           Please wait...
         </Button>
+      );
+    }
+
+    if (product.is_archived) {
+      return (
+        <>
+          <Button
+            variant="secondary"
+            className={mobile ? "col-span-2 w-full" : "whitespace-nowrap"}
+            onClick={() => handleEditProduct(product)}
+            disabled={actionsDisabled}
+          >
+            <Pencil size={15} aria-hidden="true" />
+            {mobile ? "Edit product" : "Edit"}
+          </Button>
+          <Button
+            variant="success"
+            className={mobile ? "col-span-2 w-full" : "whitespace-nowrap"}
+            onClick={() => handleLifecycleChange(product, "restore")}
+            disabled={actionsDisabled}
+          >
+            Restore
+          </Button>
+        </>
       );
     }
 
@@ -548,7 +708,7 @@ export default function AdminProductsPage() {
       <>
         <Button
           variant="secondary"
-          className={mobile ? "col-span-2" : ""}
+          className={mobile ? "col-span-2 w-full" : "whitespace-nowrap"}
           onClick={() => handleEditProduct(product)}
           disabled={actionsDisabled}
         >
@@ -556,39 +716,28 @@ export default function AdminProductsPage() {
           {mobile ? "Edit product" : "Edit"}
         </Button>
 
-        {product.is_archived ? (
-          <Button
-            variant="secondary"
-            className={mobile ? "col-span-2" : ""}
-            onClick={() => handleLifecycleChange(product, "restore")}
-            disabled={actionsDisabled}
-          >
-            {mobile ? "Restore product" : "Restore"}
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              onClick={() =>
-                handleLifecycleChange(
-                  product,
-                  product.is_active ? "deactivate" : "activate"
-                )
-              }
-              disabled={actionsDisabled}
-            >
-              {product.is_active ? "Deactivate" : "Activate"}
-            </Button>
+        <Button
+          variant={product.is_active ? "danger" : "success"}
+          className="w-full whitespace-nowrap"
+          onClick={() =>
+            handleLifecycleChange(
+              product,
+              product.is_active ? "deactivate" : "activate"
+            )
+          }
+          disabled={actionsDisabled}
+        >
+          {product.is_active ? "Deactivate" : "Activate"}
+        </Button>
 
-            <Button
-              variant="secondary"
-              onClick={() => handleLifecycleChange(product, "archive")}
-              disabled={actionsDisabled}
-            >
-              Archive
-            </Button>
-          </>
-        )}
+        <Button
+          variant="warning"
+          className="w-full whitespace-nowrap"
+          onClick={() => handleLifecycleChange(product, "archive")}
+          disabled={actionsDisabled}
+        >
+          Archive
+        </Button>
       </>
     );
   };
@@ -730,6 +879,71 @@ export default function AdminProductsPage() {
         )}
       </section>
 
+      {/* Bulk product actions */}
+      {selectedProductIds.length > 0 && (
+        <section className="flex flex-col gap-4 rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface) p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 sm:max-w-[18rem]">
+            <p className="text-sm font-semibold">
+              {selectedProductIds.length} selected
+            </p>
+            <p className="mt-1 text-xs text-(--color-text-muted)">
+              Bulk actions apply to the selected products on this page.
+            </p>
+          </div>
+
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-nowrap sm:shrink-0">
+            <Button
+              variant="success"
+              className="w-full whitespace-nowrap sm:w-auto"
+              onClick={() => handleBulkLifecycleChange("activate")}
+              disabled={
+                actionsDisabled ||
+                selectedProducts.every(
+                  (product) => product.is_archived || product.is_active
+                )
+              }
+            >
+              Activate
+            </Button>
+
+            <Button
+              variant="danger"
+              className="w-full whitespace-nowrap sm:w-auto"
+              onClick={() => handleBulkLifecycleChange("deactivate")}
+              disabled={
+                actionsDisabled ||
+                selectedProducts.every(
+                  (product) => product.is_archived || !product.is_active
+                )
+              }
+            >
+              Deactivate
+            </Button>
+
+            <Button
+              variant="warning"
+              className="col-span-2 w-full whitespace-nowrap sm:col-span-1 sm:w-auto"
+              onClick={() => handleBulkLifecycleChange("archive")}
+              disabled={
+                actionsDisabled ||
+                selectedProducts.every((product) => product.is_archived)
+              }
+            >
+              Archive
+            </Button>
+
+            <Button
+              variant="secondary"
+              className="col-span-2 w-full whitespace-nowrap sm:col-span-1 sm:w-auto"
+              onClick={() => setSelectedProductIds([])}
+              disabled={bulkProcessing}
+            >
+              Clear selection
+            </Button>
+          </div>
+        </section>
+      )}
+
       {/* Product catalogue */}
       <section className="overflow-hidden rounded-(--radius-lg) border border-(--color-border) bg-(--color-surface)">
         {loading ? (
@@ -777,9 +991,18 @@ export default function AdminProductsPage() {
           <>
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-left">
+              <table className="w-full min-w-[1250px] text-left">
                 <thead className="border-b border-(--color-border) bg-(--color-surface-muted)">
                   <tr>
+                    <th className="w-12 px-5 py-4">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all visible products"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllProducts}
+                        className="h-4 w-4 accent-(--color-accent)"
+                      />
+                    </th>
                     {[
                       "Product",
                       "Category",
@@ -791,7 +1014,7 @@ export default function AdminProductsPage() {
                       <th
                         key={heading}
                         className={`px-6 py-4 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted) ${
-                          heading === "Actions" ? "text-right" : ""
+                          heading === "Actions" ? "w-[360px] text-right" : ""
                         }`}
                       >
                         {heading}
@@ -811,8 +1034,21 @@ export default function AdminProductsPage() {
                       <>
                         <tr
                           key={product.id}
-                          className="transition-colors hover:bg-(--color-surface-muted)/60"
+                          className={`transition-colors hover:bg-(--color-surface-muted)/60 ${
+                            selectedProductIds.includes(product.id)
+                              ? "bg-(--color-surface-muted)/40"
+                              : ""
+                          }`}
                         >
+                          <td className="px-5 py-4">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${product.name}`}
+                              checked={selectedProductIds.includes(product.id)}
+                              onChange={() => toggleProductSelection(product.id)}
+                              className="h-4 w-4 accent-(--color-accent)"
+                            />
+                          </td>
                           <td className="px-6 py-4">
                             <div className="flex min-w-56 items-center gap-3">
                               <div className="h-12 w-12 shrink-0 overflow-hidden rounded-(--radius-md) border border-(--color-border) bg-(--color-surface-muted)">
@@ -862,7 +1098,7 @@ export default function AdminProductsPage() {
                           </td>
 
                           <td className="px-6 py-4">
-                            <div className="flex flex-wrap justify-end gap-2">
+                            <div className="flex flex-nowrap items-center justify-end gap-2">
                               {renderProductActions(product)}
                             </div>
                           </td>
@@ -871,7 +1107,7 @@ export default function AdminProductsPage() {
                         {formMode === "edit" &&
                           editingProduct?.id === product.id && (
                             <tr key={`edit-${product.id}`}>
-                              <td colSpan={6} className="p-0">
+                              <td colSpan={7} className="p-0">
                                 {renderInlineEditForm(product)}
                               </td>
                             </tr>
@@ -885,6 +1121,18 @@ export default function AdminProductsPage() {
 
             {/* Mobile product cards */}
             <div className="divide-y divide-(--color-border) md:hidden">
+              <div className="flex items-center gap-3 bg-(--color-surface-muted) px-4 py-3">
+                <input
+                  type="checkbox"
+                  aria-label="Select all visible products"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllProducts}
+                  className="h-4 w-4 accent-(--color-accent)"
+                />
+                <span className="text-xs font-medium text-(--color-text-muted)">
+                  Select all products on this page
+                </span>
+              </div>
               {products.map((product) => {
                 const image = getProductImage(product);
                 const category = categories.find(
@@ -893,8 +1141,21 @@ export default function AdminProductsPage() {
 
                 return (
                   <div key={product.id}>
-                    <article className="space-y-4 p-4">
+                    <article
+                      className={`space-y-4 p-4 ${
+                        selectedProductIds.includes(product.id)
+                          ? "bg-(--color-surface-muted)/40"
+                          : ""
+                      }`}
+                    >
                       <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${product.name}`}
+                          checked={selectedProductIds.includes(product.id)}
+                          onChange={() => toggleProductSelection(product.id)}
+                          className="mt-4 h-4 w-4 shrink-0 accent-(--color-accent)"
+                        />
                         <div className="h-14 w-14 shrink-0 overflow-hidden rounded-(--radius-md) border border-(--color-border) bg-(--color-surface-muted)">
                           {image ? (
                             <img
@@ -969,6 +1230,7 @@ export default function AdminProductsPage() {
                   variant="secondary"
                   onClick={() => {
                     setLoading(true);
+                    setSelectedProductIds([]);
                     setPage((current) => current - 1);
                   }}
                   disabled={page <= 1 || loading}
@@ -984,6 +1246,7 @@ export default function AdminProductsPage() {
                   variant="secondary"
                   onClick={() => {
                     setLoading(true);
+                    setSelectedProductIds([]);
                     setPage((current) => current + 1);
                   }}
                   disabled={!pagination?.next || loading}

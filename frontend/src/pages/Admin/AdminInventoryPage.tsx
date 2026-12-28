@@ -758,7 +758,7 @@ export default function AdminInventoryPage() {
               {/* DESKTOP TABLE */}
 
               <div className="hidden overflow-x-auto md:block">
-                <table className="w-full text-left">
+                <table className="w-full min-w-[900px] text-left">
                   <thead className="border-b border-(--color-border) bg-(--color-surface-muted)">
                     <tr>
                       {[
@@ -820,8 +820,23 @@ export default function AdminInventoryPage() {
 
                           <td className="px-5 py-4">
                             <span
-                              className={`whitespace-nowrap text-sm font-medium ${STOCK_STATUS[status].colour}`}
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
+                                status === "in_stock"
+                                  ? "bg-(--color-success)/10 text-(--color-success)"
+                                  : status === "low_stock"
+                                    ? "bg-(--color-warning)/10 text-(--color-warning)"
+                                    : "bg-(--color-error)/10 text-(--color-error)"
+                              }`}
                             >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  status === "in_stock"
+                                    ? "bg-(--color-success)"
+                                    : status === "low_stock"
+                                      ? "bg-(--color-warning)"
+                                      : "bg-(--color-error)"
+                                }`}
+                              />
                               {STOCK_STATUS[status].label}
                             </span>
                           </td>
@@ -884,8 +899,23 @@ export default function AdminInventoryPage() {
                         </div>
 
                         <span
-                          className={`shrink-0 text-xs font-semibold ${STOCK_STATUS[status].colour}`}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
+                            status === "in_stock"
+                              ? "bg-(--color-success)/10 text-(--color-success)"
+                              : status === "low_stock"
+                                ? "bg-(--color-warning)/10 text-(--color-warning)"
+                                : "bg-(--color-error)/10 text-(--color-error)"
+                          }`}
                         >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              status === "in_stock"
+                                ? "bg-(--color-success)"
+                                : status === "low_stock"
+                                  ? "bg-(--color-warning)"
+                                  : "bg-(--color-error)"
+                            }`}
+                          />
                           {STOCK_STATUS[status].label}
                         </span>
                       </div>
@@ -1081,7 +1111,7 @@ export default function AdminInventoryPage() {
                     {(alert.status === "OPEN" ||
                       alert.status === "ACKNOWLEDGED") && (
                       <Button
-                        variant="secondary"
+                        variant="success"
                         onClick={() => handleAlertResolve(alert)}
                         disabled={savingStock}
                       >

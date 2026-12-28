@@ -1,5 +1,3 @@
-// src/components/admin/ProductForm.tsx
-
 import { useState } from "react";
 
 import type {
@@ -38,7 +36,6 @@ interface InitialVariantValues {
   name: string;
   price: string;
   stock: string;
-  lowStockThreshold: string;
 }
 
 const EMPTY_PRODUCT: ProductFormValues = {
@@ -51,7 +48,6 @@ const EMPTY_VARIANT: InitialVariantValues = {
   name: "",
   price: "",
   stock: "0",
-  lowStockThreshold: "",
 };
 
 export default function ProductForm({
@@ -139,11 +135,6 @@ export default function ProductForm({
       const price = Number(variant.price);
       const stock = Number(variant.stock);
 
-      const threshold =
-        variant.lowStockThreshold.trim() === ""
-          ? null
-          : Number(variant.lowStockThreshold);
-
       if (!variant.name.trim()) {
         setValidationError("Please enter an initial variant name.");
         return;
@@ -171,16 +162,6 @@ export default function ProductForm({
         return;
       }
 
-      if (
-        threshold !== null &&
-        (!Number.isInteger(threshold) || threshold < 0)
-      ) {
-        setValidationError(
-          "The low-stock threshold must be a whole number of zero or more."
-        );
-        return;
-      }
-
       payload.variants = [
         {
           name: variant.name.trim(),
@@ -201,7 +182,6 @@ export default function ProductForm({
     <form onSubmit={handleSubmit} className="space-y-4">
       {/* Product details */}
       <section className="space-y-3">
-
         <Input
           label="Product name"
           name="name"

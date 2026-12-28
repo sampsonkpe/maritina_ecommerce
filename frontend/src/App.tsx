@@ -16,6 +16,7 @@ import AdminDashboardPage from "./pages/Admin/AdminDashboardPage";
 import AdminOrdersPage from "./pages/Admin/AdminOrdersPage";
 import AdminProductsPage from "./pages/Admin/AdminProductsPage";
 import AdminInventoryPage from "./pages/Admin/AdminInventoryPage";
+import AdminCustomersPage from "./pages/Admin/AdminCustomersPage";
 
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import PublicRoute from "./components/auth/PublicRoute";
@@ -147,9 +148,9 @@ export default function App() {
           <Route path="orders" element={<AdminOrdersPage />} />
           <Route path="catalogue" element={<AdminProductsPage />} />
           <Route path="inventory" element={<AdminInventoryPage />} />
+          <Route path="customers" element={<AdminCustomersPage />} />
 
           {/* Temporary redirects until these pages are implemented */}
-          <Route path="customers" element={<Navigate to="/admin/orders" replace />} />
           <Route path="payments" element={<Navigate to="/admin/orders" replace />} />
           <Route path="reviews" element={<Navigate to="/admin/orders" replace />} />
           <Route path="analytics" element={<Navigate to="/admin/orders" replace />} />
