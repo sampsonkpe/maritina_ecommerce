@@ -23,6 +23,7 @@ import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import ErrorState from "../../components/common/ErrorState";
 import PageContainer from "../../components/common/PageContainer";
+import PageHeader from "../../components/common/PageHeader";
 
 /* ================= TYPES ================= */
 
@@ -626,14 +627,25 @@ export default function AdminProductsPage() {
   /* ================= RENDER ================= */
 
   return (
-    <PageContainer className="space-y-6">
+    <PageContainer className="space-y-8">
       {/* Page heading */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          Catalogue Management
-        </h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <PageHeader
+            title="Catalogue Management"
+            className="mb-0"
+          />
 
-        <Button onClick={handleCreateProduct} disabled={actionsDisabled}>
+          <p className="mt-2 text-sm text-(--color-text-muted)">
+            Manage your products, categories and catalogue availability.
+          </p>
+        </div>
+
+        <Button
+          onClick={handleCreateProduct}
+          disabled={actionsDisabled}
+          className="shrink-0"
+        >
           <Plus size={17} aria-hidden="true" />
           Add product
         </Button>

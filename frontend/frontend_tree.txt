@@ -110,6 +110,7 @@
 │   │   │   ├── AdminAnalyticsPage.tsx
 │   │   │   ├── AdminCustomersPage.tsx
 │   │   │   ├── AdminDashboardPage.tsx
+│   │   │   ├── AdminInventoryPage.tsx
 │   │   │   ├── AdminOrdersPage.tsx
 │   │   │   └── AdminProductsPage.tsx
 │   │   ├── Cart
@@ -172,4 +173,4 @@
 ├── tsconfig.node.json
 └── vite.config.ts
 
-34 directories, 139 files
+34 directories, 140 files

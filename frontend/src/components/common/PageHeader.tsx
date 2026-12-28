@@ -9,7 +9,12 @@ export default function PageHeader({
 }: PageHeaderProps) {
   return (
     <h1
-      className={`mb-8 text-3xl font-bold ${className}`}
+      className={`
+        mb-8
+        text-3xl font-semibold tracking-tight
+        sm:text-4xl
+        ${className}
+      `}
     >
       {title}
     </h1>

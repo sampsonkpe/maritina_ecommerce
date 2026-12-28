@@ -638,8 +638,8 @@ export default function AdminInventoryPage() {
   }
 
   return (
-    <PageContainer>
-      <div className="mb-8">
+    <PageContainer  className="space-y-8">
+      <div>
         <PageHeader
           title="Inventory Management"
           className="mb-0"

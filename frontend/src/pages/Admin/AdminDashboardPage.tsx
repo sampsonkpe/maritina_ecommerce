@@ -1,3 +1,5 @@
+// frontend/src/pages/Admin/AdminDashboardPage.tsx
+
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -313,12 +315,16 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <PageContainer>
-      <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+    <PageContainer className="space-y-8">
+      <div>
         <PageHeader
           title="Dashboard"
           className="mb-0"
         />
+
+        <p className="mt-2 text-sm text-(--color-text-muted)">
+          An overview of the store's performance and activity.
+        </p>
       </div>
 
       {ordersError && (

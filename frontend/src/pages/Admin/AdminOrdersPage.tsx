@@ -1,3 +1,5 @@
+// frontend/src/pages/Admin/AdminOrdersPage.tsx
+
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -15,6 +17,7 @@ import LoadingState from "../../components/common/LoadingState";
 import EmptyState from "../../components/common/EmptyState";
 import PageContainer from "../../components/common/PageContainer";
 import Alert from "../../components/common/Alert";
+import PageHeader from "../../components/common/PageHeader";
 
 import OrderHeader from "../../components/orders/OrderHeader";
 import AdminOrderFilters from "../../components/orders/AdminOrderFilters";
@@ -550,9 +553,10 @@ export default function AdminOrdersPage() {
     <PageContainer className="space-y-8">
       {/* Page heading */}
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          All Orders
-        </h1>
+        <PageHeader
+          title="All Orders"
+          className="mb-0"
+        />
 
         <p className="mt-2 text-sm text-(--color-text-muted)">
           Search and filter orders by their details and current status.
