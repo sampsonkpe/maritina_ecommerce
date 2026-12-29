@@ -584,7 +584,7 @@ export default function AdminCustomersPage() {
             disabled={actionsDisabled}
           >
             <Eye size={15} aria-hidden="true" />
-            Details
+            View
           </Button>
 
           <Button

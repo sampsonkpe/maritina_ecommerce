@@ -1,14 +1,7 @@
+// frontend/src/components/admin/CustomerDetailsModal.tsx
+
 import { useEffect } from "react";
-import {
-  X,
-  UserRound,
-  ShoppingBag,
-  CreditCard,
-  Mail,
-  Phone,
-  CalendarDays,
-  ShieldCheck,
-} from "lucide-react";
+import { X } from "lucide-react";
 
 import type {
   CustomerDetail,
@@ -16,12 +9,25 @@ import type {
   CustomerPayment,
 } from "../../types/customer";
 
+import Button from "../common/Button";
+import StatusBadge from "../common/StatusBadge";
+
+type CustomerStatusAction = "activate" | "deactivate";
+
 interface CustomerDetailsModalProps {
   customer: CustomerDetail | null;
   loading?: boolean;
   error?: string;
+  actionLoading?: boolean;
   onClose: () => void;
+  onEdit: (customer: CustomerDetail) => void;
+  onStatusChange: (
+    customer: CustomerDetail,
+    action: CustomerStatusAction
+  ) => void;
 }
+
+/* ================= HELPERS ================= */
 
 function formatCurrency(value: string | number | null | undefined) {
   const amount = Number(value ?? 0);
@@ -30,6 +36,16 @@ function formatCurrency(value: string | number | null | undefined) {
     style: "currency",
     currency: "GHS",
     minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+function formatAmount(value: string | number | null | undefined) {
+  const amount = Number(value ?? 0);
+
+  return new Intl.NumberFormat("en-GH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(Number.isFinite(amount) ? amount : 0);
 }
 
@@ -46,6 +62,13 @@ function formatDate(value: string | null | undefined) {
   }).format(date);
 }
 
+function formatStatus(value: string) {
+  return value
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
 function StatusLabel({ value }: { value: string }) {
   const normalised = value.toLowerCase();
 
@@ -56,6 +79,8 @@ function StatusLabel({ value }: { value: string }) {
     "picked_up",
     "refunded",
     "completed",
+    "active",
+    "resolved",
   ].includes(normalised);
 
   const negative = [
@@ -63,6 +88,7 @@ function StatusLabel({ value }: { value: string }) {
     "cancelled",
     "canceled",
     "refund_failed",
+    "inactive",
   ].includes(normalised);
 
   const styles = positive
@@ -73,33 +99,23 @@ function StatusLabel({ value }: { value: string }) {
 
   return (
     <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${styles}`}
+      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${styles}`}
     >
-      {value.replaceAll("_", " ")}
+      {formatStatus(value)}
     </span>
   );
 }
 
 function SectionHeading({
-  icon: Icon,
   title,
   count,
 }: {
-  icon: typeof UserRound;
   title: string;
   count?: number;
 }) {
   return (
     <div className="mb-4 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2">
-        <Icon
-          size={18}
-          className="text-(--color-text-muted)"
-          aria-hidden="true"
-        />
-
-        <h3 className="font-semibold">{title}</h3>
-      </div>
+      <h3 className="font-semibold">{title}</h3>
 
       {count !== undefined && (
         <span className="text-xs text-(--color-text-muted)">
@@ -110,149 +126,164 @@ function SectionHeading({
   );
 }
 
-function SummaryCard({
+function DetailItem({
   label,
   value,
-  description,
 }: {
   label: string;
   value: string;
-  description: string;
 }) {
   return (
-    <article className="rounded-xl border border-(--color-border) bg-(--color-background) p-4">
-      <p className="text-xs text-(--color-text-muted)">{label}</p>
-
-      <p className="mt-2 break-words text-xl font-semibold">
-        {value}
+    <div className="min-w-0">
+      <p className="text-xs text-(--color-text-muted)">
+        {label}
       </p>
 
-      <p className="mt-1 text-xs text-(--color-text-muted)">
-        {description}
+      <p className="mt-1 break-words text-sm font-medium">
+        {value || "—"}
       </p>
-    </article>
+    </div>
   );
 }
 
-function OrderHistoryItem({ order }: { order: CustomerOrder }) {
+/* ================= ORDER HISTORY ================= */
+
+function OrderHistoryRow({ order }: { order: CustomerOrder }) {
+  const itemCount = order.items.reduce(
+    (total, item) => total + item.quantity,
+    0
+  );
+
   return (
-    <article className="rounded-xl border border-(--color-border) p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold">Order #{order.id}</p>
+    <tr className="border-b border-(--color-border) last:border-0">
+      <td className="px-4 py-4">
+        <p className="text-sm font-semibold">
+          #{order.id}
+        </p>
 
+        <p className="mt-1 text-xs text-(--color-text-muted)">
+          {formatDate(order.created_at)}
+        </p>
+
+        <p className="mt-1 text-xs text-(--color-text-muted)">
+          {order.delivery_type_display || order.delivery_type}
+        </p>
+      </td>
+
+      <td className="px-4 py-4">
+        <div className="min-w-40 space-y-1">
+          {order.items.map((item) => (
+            <div key={item.id} className="text-sm">
+              <p className="font-medium">
+                {item.product_name}
+              </p>
+
+              <p className="text-xs text-(--color-text-muted)">
+                {item.variant_name
+                  ? `${item.variant_name} · `
+                  : ""}
+                Qty: {item.quantity}
+              </p>
+            </div>
+          ))}
+
+          {order.items.length === 0 && (
+            <span className="text-xs text-(--color-text-muted)">
+              No item details
+            </span>
+          )}
+
+          <p className="pt-1 text-xs text-(--color-text-muted)">
+            {itemCount} item(s)
+          </p>
+        </div>
+      </td>
+
+      <td className="px-4 py-4">
+        <StatusBadge status={order.status} />
+      </td>
+
+      <td className="px-4 py-4">
+        <p className="text-sm font-semibold tabular-nums">
+          {formatAmount(order.total_amount)}
+        </p>
+
+        {Number(order.refunded_amount ?? 0) > 0 && (
           <p className="mt-1 text-xs text-(--color-text-muted)">
-            {formatDate(order.created_at)}
+            Refunded: {formatAmount(order.refunded_amount)}
           </p>
-        </div>
-
-        <StatusLabel value={order.status} />
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <div>
-          <p className="text-xs text-(--color-text-muted)">Order total</p>
-          <p className="mt-1 text-sm font-medium">
-            {formatCurrency(order.total_amount)}
-          </p>
-        </div>
-
-        <div>
-          <p className="text-xs text-(--color-text-muted)">Payment</p>
-          <div className="mt-1">
-            <StatusLabel value={order.payment_status} />
-          </div>
-        </div>
-
-        <div>
-          <p className="text-xs text-(--color-text-muted)">Items</p>
-          <p className="mt-1 text-sm font-medium">
-            {order.items.reduce(
-              (total, item) => total + item.quantity,
-              0
-            )}
-          </p>
-        </div>
-      </div>
-
-      {order.items.length > 0 && (
-        <div className="mt-4 border-t border-(--color-border) pt-3">
-          <p className="mb-2 text-xs font-medium text-(--color-text-muted)">
-            Order items
-          </p>
-
-          <div className="space-y-2">
-            {order.items.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start justify-between gap-3 text-sm"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium">{item.product_name}</p>
-
-                  {item.variant_name && (
-                    <p className="text-xs text-(--color-text-muted)">
-                      {item.variant_name}
-                    </p>
-                  )}
-
-                  <p className="text-xs text-(--color-text-muted)">
-                    Qty: {item.quantity}
-                  </p>
-                </div>
-
-                <p className="shrink-0">
-                  {formatCurrency(item.subtotal)}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </article>
+        )}
+      </td>
+    </tr>
   );
 }
 
-function PaymentHistoryItem({
+/* ================= PAYMENT HISTORY ================= */
+
+function PaymentHistoryRow({
   payment,
 }: {
   payment: CustomerPayment;
 }) {
+  const refundedAmount = Number(payment.refunded_amount ?? 0);
+
   return (
-    <article className="flex flex-col gap-3 rounded-xl border border-(--color-border) p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="break-all text-sm font-semibold">
+    <tr className="border-b border-(--color-border) last:border-0">
+      <td className="px-4 py-4">
+        <p className="max-w-56 break-all text-sm font-semibold">
           {payment.reference}
         </p>
 
         <p className="mt-1 text-xs text-(--color-text-muted)">
           {formatDate(payment.created_at)}
-          {payment.order_id ? ` · Order #${payment.order_id}` : ""}
+        </p>
+      </td>
+
+      <td className="px-4 py-4">
+        <p className="text-sm">
+          {payment.order_id ? `#${payment.order_id}` : "—"}
+        </p>
+      </td>
+
+      <td className="px-4 py-4">
+        <p className="text-sm">
+          {payment.payment_method || "—"}
         </p>
 
-        {payment.payment_method && (
-          <p className="mt-1 text-xs text-(--color-text-muted)">
-            {payment.payment_method}
+        <p className="mt-1 text-xs text-(--color-text-muted)">
+          {payment.provider || "—"}
+        </p>
+      </td>
+
+      <td className="px-4 py-4">
+        <StatusLabel value={payment.status} />
+
+        {refundedAmount > 0 && (
+          <p className="mt-2 text-xs text-(--color-text-muted)">
+            Refunded: {formatCurrency(refundedAmount)}
           </p>
         )}
-      </div>
+      </td>
 
-      <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
-        <p className="font-semibold">
+      <td className="px-4 py-4">
+        <p className="whitespace-nowrap text-sm font-semibold tabular-nums">
           {formatCurrency(payment.amount)}
         </p>
-
-        <StatusLabel value={payment.status} />
-      </div>
-    </article>
+      </td>
+    </tr>
   );
 }
+
+/* ================= CUSTOMER DETAILS MODAL ================= */
 
 export default function CustomerDetailsModal({
   customer,
   loading = false,
   error = "",
+  actionLoading = false,
   onClose,
+  onEdit,
+  onStatusChange,
 }: CustomerDetailsModalProps) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -286,13 +317,15 @@ export default function CustomerDetailsModal({
         aria-modal="true"
         aria-labelledby="customer-details-title"
         className="
-          flex max-h-[94vh] w-full max-w-4xl flex-col
+          flex max-h-[94vh] w-full max-w-5xl flex-col
           overflow-hidden rounded-t-2xl
           border border-(--color-border)
           bg-(--color-surface) shadow-2xl
           sm:max-h-[90vh] sm:rounded-2xl
         "
       >
+        {/* HEADER */}
+
         <header className="flex items-start justify-between gap-4 border-b border-(--color-border) px-5 py-5 sm:px-7">
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-wider text-(--color-text-muted)">
@@ -305,12 +338,6 @@ export default function CustomerDetailsModal({
             >
               {customer?.full_name ?? "Customer details"}
             </h2>
-
-            {customer && (
-              <p className="mt-1 text-sm text-(--color-text-muted)">
-                Customer #{customer.id}
-              </p>
-            )}
           </div>
 
           <button
@@ -329,6 +356,8 @@ export default function CustomerDetailsModal({
             <X size={20} aria-hidden="true" />
           </button>
         </header>
+
+        {/* CONTENT */}
 
         <div className="min-h-0 flex-1 space-y-7 overflow-y-auto p-5 sm:p-7">
           {loading && (
@@ -362,105 +391,86 @@ export default function CustomerDetailsModal({
 
           {!loading && !error && customer && (
             <>
+              {/* ACCOUNT OVERVIEW */}
+
               <section>
-                <SectionHeading
-                  icon={UserRound}
-                  title="Account overview"
-                />
+                <SectionHeading title="ACCOUNT OVERVIEW" />
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-(--color-border) p-4">
-                    <div className="flex items-center gap-2 text-sm text-(--color-text-muted)">
-                      <Mail size={16} aria-hidden="true" />
-                      Email address
-                    </div>
+                <div className="rounded-xl border border-(--color-border) p-4">
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <DetailItem
+                      label="Email address"
+                      value={customer.email || "No email address"}
+                    />
 
-                    <p className="mt-2 break-all text-sm font-medium">
-                      {customer.email || "Not provided"}
-                    </p>
+                    <DetailItem
+                      label="Phone number"
+                      value={customer.phone || "No phone number"}
+                    />
 
-                    <div className="mt-2 flex items-center gap-2 text-xs">
-                      <ShieldCheck
-                        size={14}
-                        aria-hidden="true"
-                        className={
-                          customer.email_verified
-                            ? "text-(--color-success)"
-                            : "text-(--color-text-muted)"
-                        }
-                      />
+                    <DetailItem
+                      label="Username"
+                      value={customer.username || "Not set"}
+                    />
 
-                      {customer.email_verified
-                        ? "Email verified"
-                        : "Email not verified"}
-                    </div>
-                  </div>
+                    <div>
+                      <p className="text-xs text-(--color-text-muted)">
+                        Account status
+                      </p>
 
-                  <div className="rounded-xl border border-(--color-border) p-4">
-                    <div className="flex items-center gap-2 text-sm text-(--color-text-muted)">
-                      <Phone size={16} aria-hidden="true" />
-                      Phone number
-                    </div>
-
-                    <p className="mt-2 text-sm font-medium">
-                      {customer.phone || "Not provided"}
-                    </p>
-
-                    <div className="mt-2 flex items-center gap-2 text-xs text-(--color-text-muted)">
-                      <CalendarDays size={14} aria-hidden="true" />
-                      Joined {formatDate(customer.created_at)}
+                      <div className="mt-1">
+                        <StatusLabel
+                          value={customer.is_active ? "Active" : "Inactive"}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
+              </section>
 
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-(--color-text-muted)">
-                    Account status:
-                  </span>
+              {/* CUSTOMER ACTIVITY */}
 
-                  <StatusLabel
-                    value={customer.is_active ? "Active" : "Inactive"}
-                  />
+              <section>
+                <SectionHeading title="CUSTOMER ACTIVITY" />
+
+                <div className="rounded-xl border border-(--color-border) p-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <DetailItem
+                      label="Account created"
+                      value={formatDate(customer.created_at)}
+                    />
+
+                    <DetailItem
+                      label="Last account update"
+                      value={formatDate(customer.updated_at)}
+                    />
+
+                    <DetailItem
+                      label="Email Verification"
+                      value={
+                        customer.email_verified
+                          ? `Verified ${
+                              customer.email_verified_at
+                                ? `· ${formatDate(customer.email_verified_at)}`
+                                : ""
+                            }`
+                          : "Not verified"
+                      }
+                    />
+
+                    <DetailItem
+                      label="Customer Reference ID"
+                      value={`#${customer.id}`}
+                    />
+                  </div>
                 </div>
               </section>
 
-              <section>
-                <SectionHeading
-                  icon={ShoppingBag}
-                  title="Purchase summary"
-                />
-
-                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                  <SummaryCard
-                    label="Total orders"
-                    value={customer.total_orders.toLocaleString("en-GB")}
-                    description="All registered orders"
-                  />
-
-                  <SummaryCard
-                    label="Total spent"
-                    value={formatCurrency(customer.total_spent)}
-                    description="Net successful payments"
-                  />
-
-                  <SummaryCard
-                    label="Completed"
-                    value={customer.completed_orders.toLocaleString("en-GB")}
-                    description="Delivered or picked up"
-                  />
-
-                  <SummaryCard
-                    label="Cancelled"
-                    value={customer.cancelled_orders.toLocaleString("en-GB")}
-                    description="Cancelled orders"
-                  />
-                </div>
-              </section>
+              {/* ORDER HISTORY */}
 
               <section>
                 <SectionHeading
-                  icon={ShoppingBag}
-                  title="Order history"
+                  title="ORDER HISTORY"
                   count={customer.orders.length}
                 />
 
@@ -469,21 +479,44 @@ export default function CustomerDetailsModal({
                     This customer has no orders yet.
                   </p>
                 ) : (
-                  <div className="space-y-3">
-                    {customer.orders.map((order) => (
-                      <OrderHistoryItem
-                        key={order.id}
-                        order={order}
-                      />
-                    ))}
+                  <div className="overflow-x-auto rounded-xl border border-(--color-border)">
+                    <table className="w-full min-w-[680px] text-left">
+                      <thead className="bg-(--color-surface-muted)">
+                        <tr>
+                          {[
+                            "Order",
+                            "Items",
+                            "Status",
+                            "Total (GH₵)",
+                          ].map((heading) => (
+                            <th
+                              key={heading}
+                              className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)"
+                            >
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {customer.orders.map((order) => (
+                          <OrderHistoryRow
+                            key={order.id}
+                            order={order}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </section>
 
+              {/* PAYMENT HISTORY */}
+
               <section>
                 <SectionHeading
-                  icon={CreditCard}
-                  title="Payment history"
+                  title="PAYMENT HISTORY"
                   count={customer.payments.length}
                 />
 
@@ -492,13 +525,36 @@ export default function CustomerDetailsModal({
                     No payment records are available.
                   </p>
                 ) : (
-                  <div className="space-y-3">
-                    {customer.payments.map((payment) => (
-                      <PaymentHistoryItem
-                        key={payment.id}
-                        payment={payment}
-                      />
-                    ))}
+                  <div className="overflow-x-auto rounded-xl border border-(--color-border)">
+                    <table className="w-full min-w-[680px] text-left">
+                      <thead className="bg-(--color-surface-muted)">
+                        <tr>
+                          {[
+                            "Reference / Date",
+                            "Order",
+                            "Method / Provider",
+                            "Status",
+                            "Amount",
+                          ].map((heading) => (
+                            <th
+                              key={heading}
+                              className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)"
+                            >
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {customer.payments.map((payment) => (
+                          <PaymentHistoryRow
+                            key={payment.id}
+                            payment={payment}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </section>
@@ -506,21 +562,39 @@ export default function CustomerDetailsModal({
           )}
         </div>
 
-        <footer className="flex justify-end border-t border-(--color-border) px-5 py-4 sm:px-7">
-          <button
-            type="button"
-            onClick={onClose}
-            className="
-              min-h-10 rounded-xl border border-(--color-border)
-              px-5 py-2 text-sm font-medium
-              transition-colors hover:bg-(--color-background)
-              focus-visible:outline-none
-              focus-visible:ring-2
-              focus-visible:ring-(--color-accent)
-            "
-          >
-            Close
-          </button>
+        {/* FOOTER ACTIONS */}
+
+        <footer className="flex flex-col gap-2 border-t border-(--color-border) px-5 py-4 sm:flex-row sm:justify-end sm:px-7">
+          {customer && (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => onEdit(customer)}
+                disabled={loading || actionLoading}
+                className="w-full sm:w-auto"
+              >
+                Edit customer
+              </Button>
+
+              <Button
+                variant={customer.is_active ? "danger" : "success"}
+                onClick={() =>
+                  onStatusChange(
+                    customer,
+                    customer.is_active ? "deactivate" : "activate"
+                  )
+                }
+                disabled={loading || actionLoading}
+                className="w-full sm:w-auto"
+              >
+                {actionLoading
+                  ? "Please wait..."
+                  : customer.is_active
+                    ? "Deactivate account"
+                    : "Activate account"}
+              </Button>
+            </>
+          )}
         </footer>
       </section>
     </div>
