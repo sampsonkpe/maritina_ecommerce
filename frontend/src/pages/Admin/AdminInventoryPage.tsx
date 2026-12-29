@@ -17,6 +17,7 @@ import Alert from "../../components/common/Alert";
 import Button from "../../components/common/Button";
 import Input from "../../components/common/Input";
 import Select from "../../components/common/Select";
+import StatusBadge from "../../components/common/StatusBadge";
 
 type StockFilter =
   | "all"
@@ -130,10 +131,16 @@ function StockEditor({
         aria-label={label}
         className={mobile ? inputClasses : `${inputClasses} w-24`}
       />
+
       <div className={mobile ? "flex gap-2" : "contents"}>
-        <Button className={mobile ? "flex-1" : ""} onClick={onSave} disabled={saving}>
+        <Button
+          className={mobile ? "flex-1" : ""}
+          onClick={onSave}
+          disabled={saving}
+        >
           Save
         </Button>
+
         <Button
           className={mobile ? "flex-1" : ""}
           variant="secondary"
@@ -153,9 +160,8 @@ function formatCurrency(price: string) {
   if (!Number.isFinite(value)) return price;
 
   return new Intl.NumberFormat("en-GH", {
-    style: "currency",
-    currency: "GHS",
     minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(value);
 }
 
@@ -181,27 +187,6 @@ function getStockStatus(
   }
 
   return "in_stock";
-}
-
-const STOCK_STATUS: Record<
-  StockFilter,
-  { label: string; colour: string }
-> = {
-  all: { label: "", colour: "text-(--color-text-muted)" },
-  in_stock: { label: "In stock", colour: "text-(--color-success)" },
-  low_stock: { label: "Low stock", colour: "text-(--color-warning)" },
-  out_of_stock: { label: "Out of stock", colour: "text-(--color-error)" },
-};
-
-function getAlertStatusLabel(status: AlertStatus) {
-  switch (status) {
-    case "OPEN":
-      return "Open";
-    case "ACKNOWLEDGED":
-      return "Acknowledged";
-    case "RESOLVED":
-      return "Resolved";
-  }
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -499,6 +484,7 @@ export default function AdminInventoryPage() {
           "Inventory refresh after stock adjustment failed:",
           refreshError
         );
+
         setActionError(
           "Stock was updated, but inventory and alerts could not be refreshed. Please refresh the page."
         );
@@ -638,7 +624,7 @@ export default function AdminInventoryPage() {
   }
 
   return (
-    <PageContainer  className="space-y-8">
+    <PageContainer className="space-y-8">
       <div>
         <PageHeader
           title="Inventory Management"
@@ -763,7 +749,7 @@ export default function AdminInventoryPage() {
                     <tr>
                       {[
                         "Product / Variant",
-                        "Price",
+                        "Price (GH₵)",
                         "Stock",
                         "Reserved",
                         "Available",
@@ -797,48 +783,32 @@ export default function AdminInventoryPage() {
                               {variant.productName}
                             </p>
 
-                            <p className="mt-1 text-sm font-medium text-(--color-text)">
+                            <p className="mt-1 text-sm text-(--color-text)">
                               {variant.name}
                             </p>
                           </td>
 
-                          <td className="whitespace-nowrap px-5 py-4 text-sm tabular-nums">
+                          <td className="whitespace-nowrap px-5 py-4 mt-1 text-xs text-(--color-text-muted) tabular-nums">
                             {formatCurrency(variant.price)}
                           </td>
 
-                          <td className="px-5 py-4 text-sm tabular-nums">
+                          <td className="px-5 py-4 mt-1 text-xs text-(--color-text-muted) tabular-nums">
                             {variant.stock}
                           </td>
 
-                          <td className="px-5 py-4 text-sm tabular-nums">
+                          <td className="px-5 py-4 mt-1 text-xs text-(--color-text-muted) tabular-nums">
                             {variant.reserved_stock}
                           </td>
 
-                          <td className="px-5 py-4 text-sm tabular-nums">
+                          <td className="px-5 py-4 mt-1 text-xs text-(--color-text-muted) tabular-nums">
                             {variant.available_stock}
                           </td>
 
                           <td className="px-5 py-4">
-                            <span
-                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
-                                status === "in_stock"
-                                  ? "bg-(--color-success)/10 text-(--color-success)"
-                                  : status === "low_stock"
-                                    ? "bg-(--color-warning)/10 text-(--color-warning)"
-                                    : "bg-(--color-error)/10 text-(--color-error)"
-                              }`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  status === "in_stock"
-                                    ? "bg-(--color-success)"
-                                    : status === "low_stock"
-                                      ? "bg-(--color-warning)"
-                                      : "bg-(--color-error)"
-                                }`}
-                              />
-                              {STOCK_STATUS[status].label}
-                            </span>
+                            <StatusBadge
+                              status={status.toUpperCase()}
+                              showDot
+                            />
                           </td>
 
                           <td className="px-5 py-4">
@@ -846,7 +816,9 @@ export default function AdminInventoryPage() {
                               <StockEditor
                                 value={stockDraft}
                                 onChange={setStockDraft}
-                                onSave={() => handleStockAdjustment(variant.id)}
+                                onSave={() =>
+                                  handleStockAdjustment(variant.id)
+                                }
                                 onCancel={cancelStockAdjustment}
                                 saving={savingStock}
                                 label={`New stock for ${variant.productName} ${variant.name}`}
@@ -893,66 +865,51 @@ export default function AdminInventoryPage() {
                             {variant.productName}
                           </h3>
 
-                          <p className="mt-1 text-sm font-medium text-(--color-text)">
+                          <p className="mt-1 text-xs text-(--color-text)">
                             {variant.name}
                           </p>
                         </div>
 
-                        <span
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-                            status === "in_stock"
-                              ? "bg-(--color-success)/10 text-(--color-success)"
-                              : status === "low_stock"
-                                ? "bg-(--color-warning)/10 text-(--color-warning)"
-                                : "bg-(--color-error)/10 text-(--color-error)"
-                          }`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              status === "in_stock"
-                                ? "bg-(--color-success)"
-                                : status === "low_stock"
-                                  ? "bg-(--color-warning)"
-                                  : "bg-(--color-error)"
-                            }`}
-                          />
-                          {STOCK_STATUS[status].label}
-                        </span>
+                        <StatusBadge
+                          status={status.toUpperCase()}
+                          showDot
+                          className="shrink-0"
+                        />
                       </div>
 
                       <div className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl bg-(--color-surface-muted) p-4">
                         <div>
-                          <p className="text-xs text-(--color-text-muted)">
-                            Price
+                          <p className="text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                            Price (GH₵)
                           </p>
-                          <p className="mt-1 text-sm font-medium">
+                          <p className="mt-1 text-xs text-(--color-text-muted)">
                             {formatCurrency(variant.price)}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-(--color-text-muted)">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
                             Stock
                           </p>
-                          <p className="mt-1 text-sm font-medium">
+                          <p className="mt-1 text-xs text-(--color-text-muted)">
                             {variant.stock}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-(--color-text-muted)">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
                             Reserved
                           </p>
-                          <p className="mt-1 text-sm font-medium">
+                          <p className="mt-1 text-xs text-(--color-text-muted)">
                             {variant.reserved_stock}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-(--color-text-muted)">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
                             Available
                           </p>
-                          <p className="mt-1 text-sm font-medium">
+                          <p className="mt-1 text-xs text-(--color-text-muted)">
                             {variant.available_stock}
                           </p>
                         </div>
@@ -963,7 +920,9 @@ export default function AdminInventoryPage() {
                           mobile
                           value={stockDraft}
                           onChange={setStockDraft}
-                          onSave={() => handleStockAdjustment(variant.id)}
+                          onSave={() =>
+                            handleStockAdjustment(variant.id)
+                          }
                           onCancel={cancelStockAdjustment}
                           saving={savingStock}
                         />
@@ -1050,7 +1009,9 @@ export default function AdminInventoryPage() {
               name="alert-filter"
               value={alertFilter}
               onChange={(event) =>
-                setAlertFilter(event.target.value as AlertStatus | "ALL")
+                setAlertFilter(
+                  event.target.value as AlertStatus | "ALL"
+                )
               }
             >
               <option value="OPEN">Open</option>
@@ -1103,15 +1064,17 @@ export default function AdminInventoryPage() {
 
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     {alert.status === "RESOLVED" && (
-                      <span className="mr-1 text-xs font-medium text-(--color-text-muted)">
-                        {getAlertStatusLabel(alert.status)}
-                      </span>
+                      <StatusBadge
+                        status="RESOLVED"
+                        showDot
+                      />
                     )}
 
                     {(alert.status === "OPEN" ||
                       alert.status === "ACKNOWLEDGED") && (
                       <Button
-                        variant="success"
+                        className="w-full"
+                        variant="secondary"
                         onClick={() => handleAlertResolve(alert)}
                         disabled={savingStock}
                       >

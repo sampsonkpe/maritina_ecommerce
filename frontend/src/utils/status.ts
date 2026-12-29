@@ -1,17 +1,21 @@
 import { ORDER_STATUS } from "../constants/order";
 import { PAYMENT_STATUS } from "../constants/payment";
 
+/* ================= FORMATTING ================= */
+
 export function formatStatus(status: string) {
   return status
     .replaceAll("_", " ")
     .toLowerCase()
-    .replace(/\b\w/g, (char) =>
-      char.toUpperCase()
-    );
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+/* ================= STATUS STYLING ================= */
+
 export function getStatusClasses(status: string) {
-  switch (status) {
+  switch (status.trim().toUpperCase()) {
+    /* ---------- Orders ---------- */
+
     case ORDER_STATUS.PENDING:
       return `
         border border-(--color-border)
@@ -99,6 +103,65 @@ export function getStatusClasses(status: string) {
         dark:text-amber-300
       `;
 
+    /* ---------- Products and Customers ---------- */
+
+    case "ACTIVE":
+    case "IN_STOCK":
+      return `
+        border border-transparent
+        bg-(--color-success)/10
+        text-(--color-success)
+      `;
+
+    case "INACTIVE":
+      return `
+        border border-transparent
+        bg-(--color-text-muted)/10
+        text-(--color-text-muted)
+      `;
+
+    case "ARCHIVED":
+      return `
+        border border-transparent
+        bg-(--color-warning)/10
+        text-(--color-warning)
+      `;
+
+    /* ---------- Inventory ---------- */
+
+    case "LOW_STOCK":
+    case "OPEN":
+      return `
+        border border-transparent
+        bg-(--color-warning)/10
+        text-(--color-warning)
+      `;
+
+    case "OUT_OF_STOCK":
+      return `
+        border border-transparent
+        bg-(--color-error)/10
+        text-(--color-error)
+      `;
+
+    /* ---------- Inventory Alerts ---------- */
+
+    case "ACKNOWLEDGED":
+      return `
+        border border-transparent
+        bg-(--color-info)/10
+        text-(--color-info)
+      `;
+
+    case "RESOLVED":
+      return `
+        border border-transparent
+        bg-(--color-success)/10
+        text-(--color-success)
+      `;
+
+    /* ---------- Default ---------- */
+
     default:
       return `
         border border-(--color-border)
@@ -108,9 +171,76 @@ export function getStatusClasses(status: string) {
   }
 }
 
-export function getPaymentStatusClasses(
-  status: string
-) {
+/* ================= STATUS DOTS ================= */
+
+export function getStatusDotClasses(status: string) {
+  switch (status.trim().toUpperCase()) {
+    /* ---------- Success ---------- */
+
+    case "ACTIVE":
+    case "IN_STOCK":
+    case "RESOLVED":
+      return "bg-(--color-success)";
+
+    /* ---------- Warning ---------- */
+
+    case "ARCHIVED":
+    case "LOW_STOCK":
+    case "OPEN":
+      return "bg-(--color-warning)";
+
+    /* ---------- Error ---------- */
+
+    case "OUT_OF_STOCK":
+      return "bg-(--color-error)";
+
+    /* ---------- Information ---------- */
+
+    case "ACKNOWLEDGED":
+      return "bg-(--color-info)";
+
+    /* ---------- Neutral ---------- */
+
+    case "INACTIVE":
+      return "bg-(--color-text-muted)";
+
+    /* ---------- Orders ---------- */
+
+    case ORDER_STATUS.PENDING:
+      return "bg-(--color-text-muted)";
+
+    case ORDER_STATUS.CONFIRMED:
+      return "bg-cyan-500";
+
+    case ORDER_STATUS.PREPARING:
+      return "bg-blue-500";
+
+    case ORDER_STATUS.OUT_FOR_DELIVERY:
+      return "bg-purple-500";
+
+    case ORDER_STATUS.READY_FOR_PICKUP:
+      return "bg-violet-500";
+
+    case ORDER_STATUS.DELIVERED:
+      return "bg-green-500";
+
+    case ORDER_STATUS.PICKED_UP:
+      return "bg-emerald-500";
+
+    case ORDER_STATUS.CANCELLED:
+      return "bg-red-500";
+
+    case "REFUND_FAILED":
+      return "bg-amber-500";
+
+    default:
+      return "bg-(--color-text-muted)";
+  }
+}
+
+/* ================= PAYMENT STATUS ================= */
+
+export function getPaymentStatusClasses(status: string) {
   switch (status) {
     case PAYMENT_STATUS.PENDING:
       return `

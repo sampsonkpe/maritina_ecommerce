@@ -53,7 +53,7 @@
   /* Feedback */
   --color-success: #166534;
   --color-success-surface: #f0fdf4;
-  --color-success-hover: #e5f5e9;
+  --color-success-hover: #060907;
 
   --color-warning: #d7be1e;
   --color-warning-surface: #fffbeb;
@@ -168,12 +168,12 @@
     --color-success-hover: #1e3829;
 
     --color-warning: #fcd34d;
-    --color-warning-surface: #451a03;
-    --color-warning-hover: #393321;
+    --color-warning-surface: #393321;
+    --color-warning-hover: #70653b;
 
     --color-error: #fca5a5;
     --color-error-surface: #450a0a;
-    --color-error-hover: #3b2525;
+    --color-error-hover: #422121;
 
     --color-info: #93c5fd;
     --color-info-surface: #172554;

@@ -894,7 +894,7 @@ export default function AdminCustomersPage() {
                               {customer.full_name}
                             </p>
 
-                            <p className="mt-1 text-xs text-(--color-text-muted)">
+                            <p className="mt-1 text-sm text-(--color-text)">
                               Customer #{customer.id}
                             </p>
                           </div>
@@ -903,7 +903,7 @@ export default function AdminCustomersPage() {
 
                       <td className="px-5 py-4">
                         <div className="min-w-48">
-                          <p className="break-all text-sm">
+                          <p className="break-all text-xs text-(--color-text-muted)">
                             {customer.email || "No email"}
                           </p>
 
@@ -990,6 +990,10 @@ export default function AdminCustomersPage() {
                       <h3 className="truncate text-sm font-semibold">
                         {customer.full_name}
                       </h3>
+
+                      <p className="mt-1 text-sm text-(--color-text)">
+                        Customer #{customer.id}
+                    </p>
 
                       <p className="mt-1 break-all text-xs text-(--color-text-muted)">
                         {customer.email || customer.phone || "No contact details"}

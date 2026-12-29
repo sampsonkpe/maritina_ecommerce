@@ -24,6 +24,7 @@ import EmptyState from "../../components/common/EmptyState";
 import ErrorState from "../../components/common/ErrorState";
 import PageContainer from "../../components/common/PageContainer";
 import PageHeader from "../../components/common/PageHeader";
+import StatusBadge from "../../components/common/StatusBadge";
 
 /* ================= TYPES ================= */
 
@@ -84,46 +85,9 @@ function getProductActionError(error: unknown): string {
 }
 
 function getProductStatus(product: Product) {
-  if (product.is_archived) return "archived";
-  if (!product.is_active) return "inactive";
-  return "active";
-}
-
-function ProductStatus({ product }: { product: Product }) {
-  const status = getProductStatus(product);
-
-  const styles = {
-    active: {
-      surface: "bg-(--color-success)/10",
-      text: "text-(--color-success)",
-      dot: "bg-(--color-success)",
-    },
-    inactive: {
-      surface: "bg-(--color-text-muted)/10",
-      text: "text-(--color-text-muted)",
-      dot: "bg-(--color-text-muted)",
-    },
-    archived: {
-      surface: "bg-(--color-warning)/10",
-      text: "text-(--color-warning)",
-      dot: "bg-(--color-warning)",
-    },
-  };
-
-  const labels = {
-    active: "Active",
-    inactive: "Inactive",
-    archived: "Archived",
-  };
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${styles[status].surface} ${styles[status].text}`}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${styles[status].dot}`} />
-      {labels[status]}
-    </span>
-  );
+  if (product.is_archived) return "ARCHIVED";
+  if (!product.is_active) return "INACTIVE";
+  return "ACTIVE";
 }
 
 function getProductImage(product: Product) {
@@ -156,9 +120,9 @@ function getNextImageDisplayOrder(product: Product) {
 
   if (activeImages.length === 0) return 0;
 
-  return Math.max(
-    ...activeImages.map((image) => image.display_order)
-  ) + 1;
+  return (
+    Math.max(...activeImages.map((image) => image.display_order)) + 1
+  );
 }
 
 /* ================= PAGE ================= */
@@ -631,6 +595,7 @@ export default function AdminProductsPage() {
 
       setLoading(true);
       const data = await loadProducts();
+
       setProducts(data.results);
       setPagination(data);
       setSelectedProductIds([]);
@@ -692,6 +657,7 @@ export default function AdminProductsPage() {
             <Pencil size={15} aria-hidden="true" />
             {mobile ? "Edit product" : "Edit"}
           </Button>
+
           <Button
             variant="success"
             className={mobile ? "col-span-2 w-full" : "whitespace-nowrap"}
@@ -758,7 +724,6 @@ export default function AdminProductsPage() {
         }
       >
         <div className={mobile ? "" : "mx-auto max-w-4xl"}>
-
           <ProductForm
             key={editingProduct.id}
             categories={categories}
@@ -780,10 +745,7 @@ export default function AdminProductsPage() {
       {/* Page heading */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <PageHeader
-            title="Catalogue Management"
-            className="mb-0"
-          />
+          <PageHeader title="Catalogue Management" className="mb-0" />
 
           <p className="mt-2 text-sm text-(--color-text-muted)">
             Manage your products, categories and catalogue availability.
@@ -868,13 +830,14 @@ export default function AdminProductsPage() {
 
         {hasFilters && (
           <div className="mt-3 flex justify-end">
-            <button
+            <Button
               type="button"
+              variant="tertiary"
               onClick={resetFilters}
-              className="text-sm font-medium text-(--color-text-muted) underline underline-offset-4 transition-colors hover:text-(--color-text)"
+              className="text-sm underline underline-offset-4"
             >
               Clear filters
-            </button>
+            </Button>
           </div>
         )}
       </section>
@@ -1003,11 +966,12 @@ export default function AdminProductsPage() {
                         className="h-4 w-4 accent-(--color-accent)"
                       />
                     </th>
+
                     {[
                       "Product",
                       "Category",
                       "Variants",
-                      "Available stock",
+                      "Available stock (Units)",
                       "Status",
                       "Actions",
                     ].map((heading) => (
@@ -1045,10 +1009,13 @@ export default function AdminProductsPage() {
                               type="checkbox"
                               aria-label={`Select ${product.name}`}
                               checked={selectedProductIds.includes(product.id)}
-                              onChange={() => toggleProductSelection(product.id)}
+                              onChange={() =>
+                                toggleProductSelection(product.id)
+                              }
                               className="h-4 w-4 accent-(--color-accent)"
                             />
                           </td>
+
                           <td className="px-6 py-4">
                             <div className="flex min-w-56 items-center gap-3">
                               <div className="h-12 w-12 shrink-0 overflow-hidden rounded-(--radius-md) border border-(--color-border) bg-(--color-surface-muted)">
@@ -1069,32 +1036,32 @@ export default function AdminProductsPage() {
                                 <p className="truncate text-sm font-semibold text-(--color-text)">
                                   {product.name}
                                 </p>
-                                <p className="mt-1 text-xs text-(--color-text-muted)">
-                                  ID: #{product.id}
+                                <p className="mt-1 text-sm text-(--color-text)">
+                                  #{product.id}
                                 </p>
                               </div>
                             </div>
                           </td>
 
-                          <td className="px-6 py-4 text-sm text-(--color-text-muted)">
+                          <td className="px-6 py-4 text-xs text-(--color-text-muted)">
                             {category?.name ?? "Uncategorised"}
                           </td>
 
-                          <td className="px-6 py-4 text-sm text-(--color-text)">
+                          <td className="px-6 py-4 text-xs text-(--color-text-muted)">
                             {getVariantCount(product)}
                           </td>
 
                           <td className="px-6 py-4">
-                            <span className="text-sm font-medium tabular-nums">
+                            <span className="text-xs text-(--color-text-muted) tabular-nums">
                               {getAvailableStock(product)}
-                            </span>
-                            <span className="ml-1 text-xs text-(--color-text-muted)">
-                              units
                             </span>
                           </td>
 
                           <td className="px-6 py-4">
-                            <ProductStatus product={product} />
+                            <StatusBadge
+                              status={getProductStatus(product)}
+                              showDot
+                            />
                           </td>
 
                           <td className="px-6 py-4">
@@ -1133,6 +1100,7 @@ export default function AdminProductsPage() {
                   Select all products on this page
                 </span>
               </div>
+
               {products.map((product) => {
                 const image = getProductImage(product);
                 const category = categories.find(
@@ -1153,9 +1121,12 @@ export default function AdminProductsPage() {
                           type="checkbox"
                           aria-label={`Select ${product.name}`}
                           checked={selectedProductIds.includes(product.id)}
-                          onChange={() => toggleProductSelection(product.id)}
+                          onChange={() =>
+                            toggleProductSelection(product.id)
+                          }
                           className="mt-4 h-4 w-4 shrink-0 accent-(--color-accent)"
                         />
+
                         <div className="h-14 w-14 shrink-0 overflow-hidden rounded-(--radius-md) border border-(--color-border) bg-(--color-surface-muted)">
                           {image ? (
                             <img
@@ -1174,30 +1145,39 @@ export default function AdminProductsPage() {
                           <h3 className="text-sm font-semibold">
                             {product.name}
                           </h3>
+
+                          <p className="mt-1 text-sm text-(--color-text)">
+                            #{product.id}
+                          </p>
+
                           <p className="mt-1 text-xs text-(--color-text-muted)">
                             {category?.name ?? "Uncategorised"}
                           </p>
+
                           <div className="mt-2">
-                            <ProductStatus product={product} />
+                            <StatusBadge
+                              status={getProductStatus(product)}
+                              showDot
+                            />
                           </div>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-3 rounded-(--radius-md) bg-(--color-surface-muted) p-3">
                         <div>
-                          <p className="text-xs text-(--color-text-muted)">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
                             Variants
                           </p>
-                          <p className="mt-1 text-sm font-semibold">
+                          <p className="mt-1 text-xs text-(--color-text-muted)">
                             {getVariantCount(product)}
                           </p>
                         </div>
 
                         <div>
-                          <p className="text-xs text-(--color-text-muted)">
-                            Available stock
+                          <p className="text-xs font-semibold uppercase tracking-wide text-(--color-text-muted)">
+                            Available stock (Units)
                           </p>
-                          <p className="mt-1 text-sm font-semibold tabular-nums">
+                          <p className="mt-1 text-xs text-(--color-text-muted) tabular-nums">
                             {getAvailableStock(product)}
                           </p>
                         </div>
